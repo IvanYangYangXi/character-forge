@@ -1,0 +1,166 @@
+from map26 import *
+a=faces.ravel();bb=np.roll(faces,1,axis=1).ravel()
+H=sp.csr_matrix((np.ones(len(a)),(a,bb)),shape=(len(V),len(V)))
+H=H+H.T
+H=sp.diags(1/H.sum(1).A1.clip(1))@H
+def smoothen(q,it):
+ for i in range(it):q=H@q*.65+q*.35
+ return q
+def robust(val,mass,prior=0.,it=7):
+ t=smoothen(mass,it)
+ return (smoothen(val*mass[:,None],it)+np.array(prior)*.05)/(t[:,None]+.05)
+def skin(kind):
+ # Estimate pigment separately from intensity; discard unreliable samples near cavities.
+ lum=delta@[.24,.60,.16]
+ ch=delta-lum[:,None]
+ eye=front(32,1632,16,8.3)
+ mouth=front(0,1569,18,7)
+ ear=fade(u,53,68)*box(z,-35,-18,14,33)*box(y,1580,1591,1638,1656)
+ damp=fade(y,1491,1528)*fade(y,1744,1724)
+ good=fade(mass,.6,12)*damp
+ skinW=good*fade(lum,-.7,-.20)*fade(lum,.55,.17)*fade(norm(ch),.5,.19)
+ skinW*=fade(eye,.6,.13)*fade(LIP,.03,0.)*fade(BROW,.08,.01)*fade(mouth,.6,.2)
+ # Regularize broad shading; small variations of red/yellow survive the normalisation.
+ soft=robust(.25*lum[:,None]+.81*ch,skinW,it=13)
+ soft=smoothen(soft,4)
+ soft=np.tanh(soft/.102)*.102
+ pigment=soft*.89
+ # Prefer robust chromatic estimates for malar flush and lighter lips and eyes.
+ blush=front(42,1602,15,13)+.22*front(28,1606,10,11)
+ pigment+=blush[:,None]*[.067,-.041,-.008]
+ pigment+=front(9,1598,11,8)[:,None]*[.035,-.013,.014]
+ pigment+=ear[:,None]*[.018,-.059,-.023]
+ pigment+=front(0,1568,26,10)[:,None]*[.015,-.002,.008]
+ pigment+=fade(y,1581,1507)[:,None]*[-.019,-.01,-.002]
+ base=anchor*[1.022,1.031,1.055]
+ c=linear(base/255.)*np.exp(pigment)
+ def tint(target,alpha):
+  c[:]+=(np.array(target)-c)*alpha.clip(0,1)[:,None]
+ # Derive make-up hue from the video over broad eyelid areas, protect the eyeball boundary.
+ eyeColor=robust(delta.clip(-1.55,.0),good*fade(eye,.1,.53)*fade(lum,-2.1,-1.1)*fade(BROW,.25,.06),prior=[-.68,-.96,-1.07],it=12)
+ eyeColor=np.exp(eyeColor*.64+[-.23,-.30,-.32])*linear(base/255.)
+ shade=(front(34,1633,17,7.3)*.61+.15*front(16,1633,9,8)+.18*front(41,1633,10,7))
+ tint(eyeColor,shade)
+ tint(linear(np.array([133,72,57])/255.),front(32,1623,14,3.8)*.24)
+ # narrow eyeliner follows the calibrated lid, not the camera
+ X,Y=proj(V,C[0]).T
+ t=np.where(X>350,X-390,311-X);r=Y-np.where(X>350,0.,2.7)
+ q=[0,8,18,29,40,50,60,69,78,88]
+ def track(ys,width):return g(r-np.interp(t,q,ys),width)*fade(z,59,76)*fade(t,-6,6)*fade(t,92,75)
+ liner=track([373,365,358,353,351,351,354,358,363,361],2.1)
+ tint(linear(np.array([63,33,28])/255.),liner*.91)
+ tint(linear(np.array([112,56,46])/255.),track([374,373,375,376,377,376,374,369,366,363],1.75)*.43)
+ browt=np.median(delta[(BROW>.55)&(mass>6)],axis=0)
+ tint(linear(base/255.)*np.exp(browt*.94),BROW*.94)
+ # Isolate vermilion with the topology mask. No fixed highlights, crease shadow or under-lip AO.
+ lipD=robust(delta.clip([-1.04,-2.12,-1.69],[-.12,-.7,-.46]),good*LIP,prior=[-.46,-1.43,-1.14],it=10)
+ lipstick=lipD*.32+np.array([-.44,-1.37,-1.03])*.68
+ lipstick+=fade(b,1571,1564)[:,None]*[.15,.29,.22]
+ tint(linear(base/255.)*np.exp(lipstick),LIP)
+ if kind!='A':
+  # Calibrate the exposed scalp separately from the made-up facial skin.
+  scalp=np.maximum(fade(b,1656,1730),fade(z,69,4)*fade(y,1536,1650))*(1-ear)
+  skin=1-np.maximum(LIP,BROW)
+  c*=np.exp((scalp*skin)[:,None]*[-.195,-.185,-.242])
+  c*=np.exp((fade(y,1563,1516)*skin)[:,None]*[-.074,-.041,-.076])
+  c*=np.exp(skin[:,None]*[-.008,.014,.024])
+  lower=front(31,1622.5,14,3.9)
+  upper=front(33,1636,19,5.)
+  tint(eyeColor*.61,.68*lower+.55*upper+.29*front(18,1631,6.,7.)+.41*front(46,1630,7.,5.5))
+  tint(linear(np.array([123,76,56])/255.),.42*track([375,376,379,381,381,380,377,374,371,365],1.62))
+  tint(linear(np.array([134,78,65])/255.),.35*front(30,1620,15,3.5))
+  flush=front(41,1601,16,12)
+  c*=np.exp(flush[:,None]*[.065,-.062,-.023])
+  c*=np.exp(front(10,1595,12,6)[:,None]*[.034,-.055,-.003])
+  c*=np.exp(ear[:,None]*[-.03,-.08,-.02])
+  c*=np.exp(LIP[:,None]*[-.027,-.089,.017])
+  c*=np.exp((LIP*fade(b,1571.,1565.))[:,None]*[-.019,.075,.18])
+  tint(linear(np.array([88,32,32])/255.),front(22,1569,2.75,.88)*.60)
+ if kind in ['D','E','F','G','H']:
+  # Body-wide palettes, parameterized in object space. The complexion transitions have no directional lighting terms.
+  side=fade(z,93,-12)
+  crown=fade(b,1678,1736)
+  baseSkull=1.-(1.-crown)*(1.-side)
+  cr=baseSkull*fade(y,1533,1637)*(1.-.72*ear)
+  cr2=fade(z,62,-24)*fade(y,1490,1550)*fade(y,1660,1595)*(1.-ear)
+  neck=fade(b,1574,1510)
+  c*=np.exp(cr[:,None]*[-.36,-.37,-.48]+cr2[:,None]*[-.26,-.24,-.33])
+  c*=np.exp(neck[:,None]*[-.138,-.115,-.164])
+  c*=np.exp(ear[:,None]*[-.15,-.11,-.14])
+  c*=np.exp(front(3,1673,39,29)[:,None]*[.045,-.028,-.051])
+  c*=np.exp(front(6,1601,11,12)[:,None]*[.132,.094,.120])
+  c*=np.exp(front(32,1622,13,3.6)[:,None]*[-.093,-.068,-.01])
+  c*=np.exp(LIP[:,None]*[.006,.115,.108])
+  c*=np.exp(front(40,1606,20,18)[:,None]*[.033,.021,.005])
+ if kind in ['E','F','G','H']:
+  transition=fade(u,29,72)*fade(z,88,17)
+  scalpband=fade(b,1638,1693)*fade(b,1747,1721)
+  c*=np.exp(scalpband[:,None]*[-.091,-.147,-.173])
+  c*=np.exp(fade(b,1718,1745)[:,None]*[-.09,.024,.142])
+  c*=np.exp((cr*fade(b,1705,1655))[:,None]*[-.086,-.082,-.066])
+  c*=np.exp((fade(z,-31,-94)*fade(y,1519,1594))[:,None]*[.112,.136,.17])
+  c*=np.exp((neck)[:,None]*[-.024,.024,.018])
+  colour=front(33,1590,18,26)
+  c*=np.exp(colour[:,None]*[.033,.064,.04])
+  c*=np.exp(front(35,1626,17,3.8)[:,None]*[.06,.13,.132])
+  c*=np.exp(ear[:,None]*[.023,.088,.103])
+  c*=np.exp(front(23,1639,28,7)[:,None]*[.025,.056,.060])
+  c*=np.exp(front(2,1602,6.8,13)[:,None]*[.033,.063,.077])
+  c*=np.exp(LIP[:,None]*[.043,.084,.136])
+  c*=np.exp((fade(b,1570,1566)*LIP)[:,None]*[.040,.025,-.025])
+  c*=np.exp(front(6,1673,26,20)[:,None]*[.077,.072,.046])
+  c*=np.exp(front(1,1579,11,8)[:,None]*[.023,.017,.011])
+  c*=np.exp(front(31,1621.5,14,2.8)[:,None]*[-.026,.019,.051])
+  c*=np.exp(front(3,1543,16,8)[:,None]*[.043,.038,.034])
+ if kind in ['G','H']:
+  c*=np.exp((scalpband*fade(z,14,72))[:,None]*[.013,.078,.131])
+  c*=np.exp((cr*(1.-fade(z,-31,-98)))[:,None]*[-.067,-.037,-.017])
+  c*=np.exp(front(3,1601,8,10)[:,None]*[.044,.036,.037])
+  c*=np.exp(front(9,1598,7,6)[:,None]*[-.014,.008,.023])
+  # Rouge and lipstick with realistic edge softness and fine lash line at the lid margin.
+  c*=np.exp(LIP[:,None]*[-.044,-.138,-.112])
+  c*=np.exp((LIP*fade(b,1571.,1564.))[:,None]*[.03,.036,.036])
+  c*=np.exp(front(30,1621,14,3.1)[:,None]*[-.033,-.043,-.025])
+  c*=np.exp(front(33,1636,14,3.1)[:,None]*[.055,.074,.055])
+  c*=np.exp(front(38,1604,16,12)[:,None]*[.03,-.011,-.019])
+ if kind=='H':
+  # Small saturation corrections, homogeneous within each anatomical area.
+  c*=np.exp((neck*fade(z,16,-18))[:,None]*[-.079,-.116,-.156])
+  c*=np.exp((neck*fade(z,10,31))[:,None]*[.04,.125,.133])
+  c*=np.exp(front(32,1625,14,6)[:,None]*[-.017,.016,.01])
+  c*=np.exp(front(39,1605,19,14)[:,None]*[.021,.028,.018])
+  c*=np.exp(front(8,1596,9,6)[:,None]*[-.045,-.1,-.079])
+  c*=np.exp(front(4,1604,7,14)[:,None]*[.026,.022,.028])
+  c*=np.exp(LIP[:,None]*[-.057,-.082,-.09])
+  c*=np.exp((LIP*fade(b,1570.,1565.))[:,None]*[.022,-.048,-.056])
+  c*=np.exp((BROW)[:,None]*[.073,.057,.025])
+  c*=np.exp((front(35,1636,13,4.6))[:,None]*[.124,.147,.128])
+  c*=np.exp((cr*fade(z,-40,-80))[:,None]*[.102,.15,.154])
+ if kind=='H':
+  # Residual illumination regularisation: restrict the broad skin drift towards one shared complexion.
+  skinweight=(1-LIP)*(1-BROW)*fade(eye,.68,.08)
+  mid=linear(np.array([175.,118.,96.])/255.)
+  c*=np.exp(.286*skinweight[:,None]*(np.log(mid)-np.log(c)))
+  c*=np.exp(front(12,1598,15,11)[:,None]*[-.015,.055,.028])
+  c*=np.exp(front(31,1622,14,4.5)[:,None]*[-.01,.029,.022])
+  c*=np.exp(front(0,1564,12,3.06)[:,None]*[.008,-.104,-.083])
+  c*=np.exp(ear[:,None]*[-.032,-.015,-.02])
+  c*=np.exp(front(8,1665,36,20)[:,None]*[.044,.036,.025])
+  c*=np.exp((front(39,1604,16,12))[:,None]*[.031,.009,-.003])
+ if kind=='neutral':c[:]=linear(base/255.)
+ rough=.476-.044*front(2,1666,29,26)-.061*front(0,1604,9,15)-.027*front(0,1546,18,6)-.025*blush+.022*eye-LIP*(.05+.073*fade(b,1569,1564))
+ if kind!='A':
+  rough-=.02+.043*front(7,1607,12,20)+.048*blush+.016*LIP
+ if kind in ['D','E','F','G','H']:
+  rough+=.036*LIP-.031*front(4,1602,8,13)+.023*cr
+ if kind in ['E','F','G','H']:
+  rough+=.017*cr-.027*front(3,1598,9,12)-.024*front(34,1609,14,10)
+ if kind=='H':
+  rough-=.040*front(34,1636,14,3.)+.035*front(5,1602,6,14)+.024*front(39,1611,11,8)
+ return c,rough.clip(.22,.67)
+if __name__=='__main__':
+ kind=sys.argv[1] if len(sys.argv)>1 else 'A'
+ c,r=skin(kind)
+ show(srgb(c)*255,'solve'+kind)
+ np.savez('dev/palette'+kind+'.npz',color=c,rough=r)
+ print(np.percentile(srgb(c)*255,[2,50,98],axis=0))

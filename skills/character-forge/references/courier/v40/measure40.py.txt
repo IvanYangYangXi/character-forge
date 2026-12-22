@@ -1,0 +1,46 @@
+from test40 import *
+def sample(v,k=0):
+ m=luma(v,k)
+ def mid(x,y,w=4,h=4):return np.median(m[y-h:y+h,x-w:x+w])
+ pos=[(614,548,4,14),(599,548,4,14),(627,548,4,14),(629,579),(618,594),(638,592),(607,606),(586,601),(690,547,15,8),(717,545,13,8),(747,551,11,7),(688,570,10,8),(705,594,10,9),(514,547,10,10),(482,547,10,10),(530,577,10,10),(665,623),(682,636),(690,647),(686,660)]
+ return np.array([mid(*p)for p in pos])
+def lid(v):
+ m=luma(v)
+ # search along arc using lateral positions relative to iris
+ x=np.arange(679,746)
+ y=np.rint(np.interp(x,[679,683,690,700,710,720,730,738,745],[478,477,473,471,470,470,473,476,480])).astype(int)
+ f=nd.gaussian_filter1d(m,1.35,1)
+ o=np.arange(-4,5)
+ y=y+o[f[y[:,None]+o,x[:,None]].argmin(1)]
+ return np.c_[x,y,f[y,x],f[y-6,x],np.max(f[y[:,None]+np.arange(2,9),x[:,None]],1)]
+def nose(v):
+ m=luma(v)
+ rows=[]
+ for y in range(522,611):
+  z=m[y-1:y+2].mean(0)
+  a=np.argmin(z[574:597])+574
+  b=np.argmin(z[631:660])+631
+  p=np.argmax(z[605:644])+605
+  q=np.where(z[592:646]>72)[0]
+  rows.append([y,a,b,b-a,p,z[p],len(q)])
+ return np.array(rows)
+def stats(v):
+ print(v,'regions',sample(v).round(1))
+ l=lid(v);print('fold',np.array([l[i:i+7,1:].mean(0)for i in range(0,len(l),8)]).round(1).T)
+ n=nose(v)
+ print('nose',np.array([n[a-522:b-522,1:].mean(0)for a,b in [(528,547),(547,566),(568,583),(585,599),(599,607)]]).round(1).T)
+ for a,data,head in [('Nasal',n,'y,left_trough,right_trough,span,peak_x,peak_L,count_L72'),('Lids',l,'x,y,L,L_above,L_below')]:
+  dump(a+str(v),data,head)
+ if type(v)==int:
+  for k in [36,108]:dump('Profile'+str(v)+'_'+str(k),profile(v,k),'y,x_mirrored_after_180')
+if __name__=='__main__':
+ for v in [31,39]:stats(v)
+ samples=np.array([sample(v)for v in [31,39,'lit','Cheek','Bridge','off']])
+ dump('LightTest',samples.T,'V31,V39,control,cheek_off,bridge_off,accent_off')
+ print('light',np.c_[samples[:3].T,samples[0]-samples[1],(samples[2]-samples[3:]).T].round(1))
+ for v in [31,39]:
+  m=luma(v,20);print(v,'side',np.array([m[y,349:465:8]for y in [575,596,607,616,628,637,646,655,664]]).round().astype(int))
+ f=np.loadtxt('../Courier_V39/Measures/SurfaceSections.csv',delimiter=',',skiprows=1)
+ b=f[(f[:,0]==2)&(f[:,1]==0)&(f[:,2]>=1552)&(f[:,2]<1568)][::4]
+ p=np.c_[np.full(len(b),2.5),-b[:,4],b[:,2]]
+ print('lip projection',np.c_[p,project(p,36),project(p,0)].round(1))

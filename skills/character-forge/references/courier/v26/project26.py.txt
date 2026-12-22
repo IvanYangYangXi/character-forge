@@ -1,0 +1,53 @@
+from core import *
+import ctypes as ct
+lib=ct.CDLL(str(root/'dev/raster.dll'))
+def raster(coords,values,w,h):
+ p=np.ascontiguousarray(coords,'f'); a=np.ascontiguousarray(values,'f').reshape(len(p),3,-1)
+ out=np.full((h,w,a.shape[2]),-10000. if a.shape[2]==1 else 0.,'f')
+ lib.raster(len(p),w,h,a.shape[2],*[ct.c_void_p(v.ctypes.data)for v in (p,a,out)])
+ return out
+z0=np.load('dev/body.npz')
+V,N,faces,UV,LIP,BROW=[z0[k] for k in ['v','n','f','uv','lip','brow']]
+tri=faces[:,[0,1,2,2,3,0]].reshape(-1,3)
+C=np.load('dev/cams.npy')
+x,y,z=V.T;u=abs(x-2.65);b=y-.011*(x-2.65)
+def fade(r,a,bb):return smooth(a,bb,r)
+def box(val,a,b,c,d):return fade(val,a,b)*fade(val,d,c)
+def front(x0,y0,rx,ry):
+ return g(u-x0,rx)*g(b-y0,ry)*fade(z,43,73)
+def dot(A,B):return np.einsum('ij,ij->i',A,B)
+def uvpos(k):
+ R=rotation(*C[k,:3])
+ cam=(V-origin)@R.T
+ local=N@R.T
+ axis=np.array([0.,0.,focal/C[k,3]])-cam
+ facing=dot(local,unit(axis))
+ return proj(V,C[k]),cam,local,facing
+def observe(k,im):
+ p,t,n,facing=uvpos(k)
+ depth=raster(2*p[tri],t[tri,2],1408,1408)[:,:,0]
+ p2=np.rint(p*2).clip(0,1407).astype('i')
+ missed=depth[p2[:,1],p2[:,0]]-t[:,2]
+ w=fade(facing,.25,.83)**1.5*fade(abs(missed),1.2,.24)
+ m=cv2.erode(np.uint8((im[:,:,2].astype('f')-im[:,:,0]>14)&(im[:,:,2]>40)),np.ones((7,7),'uint8'))
+ def sample(field):
+  return cv2.remap(field,p.astype('f').reshape(1,-1,2) if len(p)<32000 else p.astype('f').reshape(-1,1,2),None,cv2.INTER_LINEAR)
+ # OpenCV remap has signed short dimension limits
+ pts=np.pad(p,((0,(-len(p))%500),(0,0))).reshape(-1,500,2).astype('f')
+ w*=cv2.remap(m,pts,None,cv2.INTER_NEAREST).ravel()[:len(p)]
+ rgb=cv2.remap(im[:,:,::-1],pts,None,cv2.INTER_LINEAR).reshape(-1,3)[:len(p)]
+ return rgb,w
+def linear(im):return np.where(im>.04045,((im+.055)/1.055)**2.4,im/12.92)
+def srgb(a):return np.where(a<.0031308,12.92*a,1.055*a.clip(0,1)**(1/2.4)-.055)
+if __name__=='__main__':
+ vid=cv2.VideoCapture('preview/AI360.mp4')
+ rg=[];weights=[]
+ assert int(vid.get(cv2.CAP_PROP_FRAME_COUNT))==256
+ for k in range(256):
+  ok,im=vid.read();assert ok and im.shape[:2]==(704,704)
+  rgb,w=observe(k,im)
+  rg.append(rgb);weights.append(w.astype('f'))
+  if k%32==0:print(k,(w>.1).sum(),np.percentile(rgb[w>.5],[10,50,90],axis=0),flush=True)
+ vid.release()
+ np.save('dev/samples.npy',np.array(rg));np.save('dev/weights.npy',np.array(weights))
+ print('visible >5 views',np.sum((np.array(weights)>.1).sum(0)>5),'of',len(V))

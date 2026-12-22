@@ -1,0 +1,168 @@
+import bpy,sys,numpy as np,math
+from mathutils import Vector,Matrix
+from pathlib import Path
+root=Path.cwd()
+s=bpy.context.scene
+O=bpy.data.objects
+p=O['MODEL  /  Z turntable']
+old=bpy.data.collections['18  |  Anatomy']
+hair=bpy.data.collections['17  |  Hair and pins']
+def co(o):
+ a=np.empty(len(o.data.vertices)*3,'f')
+ o.data.vertices.foreach_get('co',a)
+ return a.reshape(-1,3)*1000
+def load():
+ with bpy.data.libraries.load(str(root.parent/'Courier_V28/Courier_XXVIII_Textured.blend'),link=False) as (src,dst):
+  dst.objects=[n for n in src.objects if n.startswith('XXVIII /')]
+ neo=bpy.data.collections.new('20  /  V28     Head & neck')
+ s.collection.children.link(neo)
+ for o in dst.objects:
+  neo.objects.link(o);o.parent=p
+ bpy.context.view_layer.update()
+ return O['XXVIII / head']
+
+head=load()
+bpy.data.batch_remove(ids=list(old.objects))
+bpy.data.collections.remove(old)
+def smooth(a,b,x):
+ t=np.clip((x-a)/(b-a),0,1)
+ return t*t*(3-2*t)
+def warp(v):
+ x,y,z=v.T
+ h=np.interp(y,[-50,-30,-13,5,15,33,78],[1458,1462,1469,1478,1482.5,1488,1494])
+ w=smooth(h+1,h+26,z)
+ x+=w*(.158*x+2.8*smooth(-37,5,y))
+ y+=w*(-6.-.116*(y-15))
+ return v
+def fit():
+ group=head.vertex_groups.new(name='Dressed  |  collar coverage')
+ v=co(head);x,y,z=v.T
+ group.add(np.where(z>1490+14*smooth(-28,7,y))[0].tolist(),1.,'REPLACE')
+ mask=head.modifiers.new('Costume  |  Hide shoulders','MASK');mask.vertex_group=group.name
+ for o in bpy.data.collections['03 / Stand | shaped collar'].objects:
+  if o.type=='MESH':
+   o.data.vertices.foreach_set('co',(warp(co(o))*.001).ravel());o.data.update()
+  if o.type=='CURVE':
+   for sp in o.data.splines:
+    if len(sp.points):
+     a=np.empty((len(sp.points),4),'f');sp.points.foreach_get('co',a.ravel())
+     a[:,:3]=warp(a[:,:3]*1000)*.001;sp.points.foreach_set('co',a.ravel())
+    else:
+     for pt in sp.bezier_points:
+      a=warp(np.array([pt.co,pt.handle_left,pt.handle_right])*1000)*.001
+      pt.co,pt.handle_left,pt.handle_right=a
+   o.data.update_tag()
+fit()
+p.animation_data_clear();p.rotation_euler.z=0.
+s.frame_start=1;s.frame_end=144;s.frame_set(1)
+def camera(name,location,target,lens):
+ data=bpy.data.cameras.new(name);data.lens=lens;data.sensor_fit='VERTICAL';data.sensor_height=36
+ ob=bpy.data.objects.new(name,data);bpy.data.collections['Cameras'].objects.link(ob)
+ ob.location=location;ob.rotation_euler=(Vector(target)-Vector(location)).to_track_quat('-Z','Y').to_euler()
+ return ob
+full=camera('A   |   Full figure',(0,-5.65,1.20),(0,0,.837),98)
+port=camera('B   |   Portrait',(0,-1.30,1.627),(0,0,1.598),110)
+bust=camera('C   |   Uniform',(0,-2.10,1.51),(0,0,1.414),94)
+s.camera=full;s.view_settings.exposure=-.56
+s.render.resolution_percentage=100;s.render.use_border=False
+stage=bpy.data.collections.new('80  /  Display plinth')
+s.collection.children.link(stage)
+def place(o,group):
+ for col in list(o.users_collection):col.objects.unlink(o)
+ group.objects.link(o)
+def disc(name,r,z,depth,edge,rgb,metal):
+ bpy.ops.mesh.primitive_cylinder_add(vertices=256,radius=r,depth=depth,location=(0,0,z-depth/2))
+ o=bpy.context.object;place(o,stage);o.name=name
+ be=o.modifiers.new('Roundover','BEVEL');be.width=edge;be.segments=5
+ wn=o.modifiers.new('Normals','WEIGHTED_NORMAL');wn.keep_sharp=True
+ m=bpy.data.materials.new(name);m.use_nodes=True
+ b=m.node_tree.nodes.get('Principled BSDF');b.inputs['Base Color'].default_value=(*rgb,1)
+ b.inputs['Roughness'].default_value=.36;b.inputs['Metallic'].default_value=metal
+ o.data.materials.append(m)
+disc('Slate / top',.397,.00155,.026,.003,(.048,.062,.083),.28)
+disc('Brass / inlay',.395,-.02445,.003,.0006,(.55,.318,.123),.78)
+disc('Slate / base',.390,-.02745,.017,.002,(.019,.026,.036),.39)
+def box(name,pos,target,energy,width,col):
+ l=bpy.data.lights.new(name,'AREA');l.energy=energy*.34;l.shape='DISK';l.size=width;l.spread=math.radians(52);l.color=col
+ ob=bpy.data.objects.new(name,l);bpy.data.collections['Softboxes'].objects.link(ob)
+ ob.location=pos;ob.rotation_euler=(Vector(target)-Vector(pos)).to_track_quat('-Z','Y').to_euler()
+box('Lower / silk',(-1.22,-1.15,.71),(0,0,.56),30,1.16,(.84,.91,1))
+box('Lower / edge',(.89,.62,.65),(0,0,.5),17,.95,(1,.84,.68))
+box('Lower / soft',(.49,-1.61,.52),(0,0,.45),19,1.2,(1,.91,.81))
+
+# A shared camera orbit leaves every part of the character in local rest space.
+for o in list(s.objects):
+ if o.type=='CAMERA' and o not in [full,bust,port]:bpy.data.objects.remove(o,do_unlink=True)
+guides=bpy.data.collections.get('X / 3D guides  [toggle]')
+if guides:
+ bpy.data.batch_remove(ids=list(guides.objects))
+ bpy.data.collections.remove(guides)
+hair.name='21  /  Hair and pins'
+bpy.data.collections['Orphan Nodes'].name='08  /  Gilding'
+p.name='COURIER  /  Character root'
+bpy.data.collections['00 / Rig'].name='00  /  Character root'
+pivot=O.new('Orbit  /  cameras and lights',None)
+bpy.data.collections['Cameras'].objects.link(pivot)
+lights=bpy.data.collections['Softboxes']
+for o in list(s.objects):
+ if o.type=='LIGHT':place(o,lights)
+ if o.type in ('CAMERA','LIGHT'):o.parent=pivot
+for k in range(145):
+ pivot.rotation_euler.z=math.tau*k/144;pivot.keyframe_insert(data_path='rotation_euler',index=2,frame=k+1)
+pivot.animation_data.action.name='One orbit   /   6 seconds'
+s.frame_set(1)
+for t in list(bpy.data.texts):bpy.data.texts.remove(t)
+for key in list(s.keys()):del s[key]
+s.timeline_markers.clear()
+for i,label in [(1,'Front'),(19,'45'),(37,'Profile'),(73,'Back'),(109,'Profile'),(127,'315')]:s.timeline_markers.new(label,frame=i)
+for o in s.objects:o.select_set(False)
+head.select_set(True);bpy.context.view_layer.objects.active=head
+for area in [a for screen in bpy.data.screens for a in screen.areas if a.type=='VIEW_3D']:
+ a=area.spaces.active;a.region_3d.view_location=(0,0,.90);a.region_3d.view_distance=3.0;a.region_3d.view_perspective='CAMERA';a.region_3d.view_camera_zoom=1
+ a.region_3d.view_camera_offset=(0,0);a.clip_start=.001;a.clip_end=100
+ a.overlay.show_overlays=False;a.shading.type='SOLID';a.shading.color_type='MATERIAL'
+s.render.fps=24;s.render.fps_base=1;s.render.image_settings.file_format='PNG'
+s.cycles.samples=48;s.cycles.max_bounces=5;s.cycles.adaptive_threshold=.012;s.cycles.use_denoising=True
+s.render.use_persistent_data=True
+s.cycles.device='GPU'
+s.render.use_motion_blur=False
+for i,c,w,h,name in [(1,full,2160,3840,'Full'),(2,bust,2400,2880,'Uniform'),(3,port,2880,2880,'Portrait')]:
+ sc=s if i==1 else s.copy()
+ sc.use_fake_user=True;sc.name='0%d  |  '%i+name;sc.camera=c;sc.render.resolution_x=w;sc.render.resolution_y=h;sc.render.filepath='//renders/'+name+'_'
+ sc.frame_set(1)
+ sc['Royal Courier']='V29   /   shared model, 144 frames, 24 fps, 2.5 degrees per frame'
+bpy.context.window.scene=s
+for ob in [head]:
+ ob['Dressing']='Disable last Mask modifier for uncovered shoulders. Eye Makeup factor controls pigment.'
+for datablocks in [bpy.data.actions,bpy.data.meshes,bpy.data.materials,bpy.data.images]:
+ for b in datablocks:
+  if b.use_fake_user:b.use_fake_user=False
+bpy.ops.outliner.orphans_purge(do_recursive=True)
+bpy.context.preferences.filepaths.save_version=0
+bpy.context.preferences.filepaths.file_preview_type='NONE'
+bpy.data.texts.new('00  |  阅读说明').write('王室信使   /   XXIX\n\n右上角场景菜单切换全身、半身、肖像。三个场景共享同一个角色。时间线 1 到 144 帧。F12 渲染当前帧。\n选中 XXVIII / head，皮肤材质中橙色 Eye Makeup 节点控制眼妆。最后一个遮罩修改器用于藏起衣服下的肩颈。\n21 集合是发型与发夹。80 集合为独立底座。角色保持静止，环绕运动由相机和灯光完成。\n')
+print('images',len(bpy.data.images),[i.name for i in bpy.data.images if i.source=='FILE' and not i.packed_file])
+print('views',[(a.name,a.camera.name,len(a.objects))for a in bpy.data.scenes])
+print('extra',[(o.name,o.type)for o in s.objects if not o.parent and o not in [p,pivot] and o.name not in stage.objects][:10])
+import bpy
+from pathlib import Path
+s=bpy.context.scene
+for o in s.objects:
+ if o.type not in ('MESH','CURVES'):continue
+ for m in o.data.materials:
+  if not m:continue
+  if o.name.startswith('XXVIII / '):
+   key=o.name.split(' / ')[1]
+   if key in ['Brows','Lashes']:m.diffuse_color=(.021,.008,.005,1)
+   elif key=='eyeEdge':m.diffuse_color=(.26,.11,.08,1)
+   elif key=='head':m.diffuse_color=(.55,.28,.19,1)
+   if key in ['head','eyeLeft','eyeRight']:m.node_tree.nodes.active=m.node_tree.nodes['Image Texture']
+  if o.name.startswith('Slate') or o.name.startswith('Brass'):m.diffuse_color=m.node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value
+for screen in bpy.data.screens:
+ for area in screen.areas:
+  if area.type=='VIEW_3D':
+   a=area.spaces.active;a.shading.color_type='TEXTURE';a.shading.show_specular_highlight=False
+   a.shading.light='STUDIO';a.shading.studio_light='paint.sl'
+   a.shading.background_type='VIEWPORT';a.shading.background_color=(.045,.06,.073)
+bpy.ops.wm.save_as_mainfile(filepath=str(root/'Courier_XXIX.blend'),compress=True,relative_remap=False)
+

@@ -1,0 +1,21 @@
+from measure import *
+from concurrent.futures import ThreadPoolExecutor
+def measure(k):
+    a,b,c=(scan(get(k,m)) for m in ['ref','x','preview/turn'])
+    j=int(k>100);y=slice(815,1076)
+    out=[]
+    for l in (b,c):
+        d=abs(a[y,j]-l[y,j])
+        out.append([float(np.median(d[:136])),float(np.median(d[136:]))])
+    return out
+fit=[0,8,16,23,28,33,37,198,206,212,220,224,229,233]
+K=list(range(31))+list(range(198,225))
+with ThreadPoolExecutor(3) as ex:t=np.array(list(ex.map(measure,K)))
+e=np.array(K)
+r=dict(keys=K,rows=t.tolist())
+for name,select in [('all',np.ones(len(K),bool)),('holdout',~np.isin(e,fit)),('A',e<100),('B',e>100)]:
+ a=t[select]
+ r[name]=dict(n=int(select.sum()),mean_of_frame_medians=a.mean(0).round(2).tolist(),median=a.mean(2).mean(0).round(2).tolist(),regressions=int(np.sum(a[:,1].mean(1)>a[:,0].mean(1))))
+ print(name,r[name])
+Path('preview/Projection.json').write_text(json.dumps(r,indent=1))
+

@@ -1,0 +1,70 @@
+from fitface import *
+from traces import C
+import csv
+out=root/'preview'
+from collections import Counter
+terms=['分缝','发顶挑丝','刘海 A','刘海 B','遮眼侧弧线','掠眉发束','前额侧扫','悬起细丝','外翻长弧','外翻短弧','鬓角边缘','耳前碎发','发夹下弧','发夹高光','发夹上层','发夹下层','发夹侧翼','耳后发梢','耳下短束','画右眉弓','画左眉弓','后脑脊线','短发左缘','短发侧扫','短发交叠','短发外沿','后脑右束','后脑翘梢','后脑左束','后脑中央','后脑卷梢','后脑细丝','后脑扇形束']
+assert len(terms)==len(C)
+def r(x,digits=3):return np.asarray(x,dtype=float).round(digits).tolist()
+def open_csv(name):
+    return csv.writer(open(out/(name+'.csv'),'w',newline='',encoding='utf-8-sig'))
+def measure():
+    A=[];acc=[];track=[]
+    table=open_csv('GuideCheck');table.writerow(['id','curve','region','method','seed_frame','used_as','seed_median_px','test_pairs','test_median_px','test_p90_px','median_supported_frames','length_mm','prior_test_median_px'])
+    pos=open_csv('ControlPoints');pos.writerow(['curve','control_id','x_mm','y_mm','z_mm','degree','clamped','weight'])
+    obs=open_csv('Reprojection');obs.writerow(['curve','frame','split','s','u_target','v_target','weight','u_pred','v_pred','error_px'])
+    samples=open_csv('Trajectory');samples.writerow(['curve','s','x_mm','y_mm','z_mm','dx','dy','dz','arc_mm'])
+    counts=Counter(np.load('dev/locks.npz')['names'].tolist())
+    label=dict(zip(C,terms));art=sorted(Path('dev/art').glob('*.npz'))
+    names=list(C)+[a.stem for a in art]
+    obj=['# Courier X | world-space centerlines | Blender axes | units: m']
+    first=1
+    for j,name in enumerate(names):
+        aux=name.startswith('Fine');brow=name.startswith('Brow')
+        path=Path('dev/art' if aux else 'dev/space')/(name+'.npz')
+        z=np.load(path);P=z['P'];tangent=unit(np.gradient(P,axis=0));L=np.r_[0,norm(np.diff(P,axis=0)).cumsum()]
+        k=int(z['k']);role='brow axis' if brow else ('groom' if name in counts else 'diagnostic')
+        title=label.get(name,'补充发梢 %02d'%(j-32))
+        item=dict(title=title,name=name,k=k,p=r(P[::2]),c=r(z['coef']),length=round(float(L[-1]),2),role=role,count=counts[name],aux=aux)
+        for a,v in enumerate(z['coef']):pos.writerow([name,a,*r(v,6),3,1,1])
+        for a,v in enumerate(P):samples.writerow([name,a/128,*r(v,5),*r(tangent[a],6),round(float(L[a]),5)])
+        obj.append('o '+name.replace(' ','_'))
+        obj+=['v %.8f %.8f %.8f'%tuple(v) for v in blender(P)]
+        obj.append('l '+' '.join(map(str,range(first,first+len(P)))));first+=len(P)
+        if aux:
+            table.writerow([j,name,title,'single view + depth prior',k,role,*['']*5,item['length'],''])
+        else:
+            item['views']={};prior=[];test=[]
+            for a,kk in enumerate(z['K']):
+                kk=int(kk)
+                if abs((kk-k+120)%240-120)>17:continue
+                m=z['wt'][a]>.13
+                V=z['tracks'][a];pred=project(P[::4],kk)[:,:2];e=norm(pred-V)
+                item['views'][kk]=[r(V,1),m.astype(int).tolist(),r(np.median(e[m]),2) if m.any() else None]
+                split='odd_check' if kk%2 else ('seed' if kk==k else 'even_fit')
+                for n in range(33):
+                    obs.writerow([name,kk,split,n/32,*r(V[n]),round(float(z['wt'][a,n]),4),*r(pred[n]),round(float(e[n]),4)])
+                if kk%2:
+                    test.extend(e[m]);prior.extend(norm(project(z['prior'],kk)[:,:2]-V)[m])
+            assert len(test)==z['test'][0] and abs(np.median(test)-z['test'][1])<.001
+            item.update(seed=r(z['seederr']),test=r(z['test']),before=r(np.median(prior)),support=int(np.median(z['support'])))
+            table.writerow([j,name,title,'multi-view B-spline',k,role,item['seed'],*item['test'],item['support'],item['length'],item['before']])
+            acc.extend(list(zip(prior,test)));track.append([item['before'],item['test'][1]])
+        A.append(item)
+    (out/'Guides.obj').write_text('\n'.join(obj)+'\n')
+    (out/'Guides.json').write_text(json.dumps(dict(axes=['right','up','toward zero-yaw camera'],units='mm',type='degree 3 open uniform B-spline',curves=[{t:y for t,y in x.items() if t!='views'} for x in A]),ensure_ascii=False,indent=1),'utf8')
+    values=dict(pairs=len(acc),median=r(np.median(acc,axis=0)),p90=r(np.percentile(acc,90,axis=0)),improved=int(np.sum(np.diff(track,axis=1)<0)),fibres=sum(counts.values()))
+    print(values)
+    print([(x['title'],x['before'],x['test'][1]) for x in A if not x['aux'] and x['name'] in ['Brow R','Brow L','Temple edge','Fringe A','Fringe B','Ear tail','Nape center']])
+    (out/'GuideSummary.json').write_text(json.dumps(values,indent=2))
+    # Underlay for rotating the curves. Surface samples are actual fitted mesh vertices.
+    X=xyz(np.load('dev/head10.npz')['P'])
+    M=(tag[:,0]>114)&(X[:,1]>1511)&(X[:,1]<1733)&(X[:,2]>2)
+    rng=np.random.default_rng(419)
+    body=X[rng.choice(np.flatnonzero(M),7300,replace=False)]
+    hair=np.load('dev/visible.npy')
+    # Attach camera parameters to permit arbitrary pose re-projection in a standalone page.
+    cam=[dict(R=r(rot(k),8),p=r(rig[k,3:],10)) for k in range(240)]
+    data=dict(curves=A,points=r(body,2),hair=r(hair[rng.choice(len(hair),9200,replace=False)],2),cams=cam,summary=values)
+    (out/'data/guide.js').write_text('window.GUIDES='+json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(',',':'))+';','utf8')
+if __name__=='__main__':measure()

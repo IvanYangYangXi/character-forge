@@ -1,0 +1,69 @@
+from project26 import *
+W=np.load('dev/weights.npy')
+Q=np.load('dev/samples.npy')
+# Surface-area weighting suppresses oversampling the lips, eyes and folded ear.
+area=norm(np.cross(V[faces[:,2]]-V[faces[:,0]],V[faces[:,3]]-V[faces[:,1]]))*.125
+area=np.bincount(faces.ravel(),np.repeat(area,4))
+safe=1.-np.maximum.reduce([fade(LIP,0,.08),fade(BROW,0,.1),front(32,1632,21,13)*2.2,front(0,1597,13,9)*1.65,front(1,1570,18,9)*2.2,box(z,-35,-20,19,35)*fade(u,51,63)]).clip(0,1)
+safe*=fade(y,1484,1525)*fade(y,1747,1736)
+# Calibration pool. Select broad near-normal regions and discard the tails.
+def calib(k):
+ ix=np.flatnonzero((safe>.73)&(W[k]>.65)&(y>1540)&(y<1690)&(area>.33))
+ return np.median(Q[k,ix],0)
+observed=np.array([calib(k)for k in range(256)])
+anchor=np.median(observed,axis=0)
+print('neutral',anchor,observed[::32],flush=True)
+np.save('dev/anchor.npy',anchor)
+# Shading is estimated independently in camera space for every angle.
+# Smooth second-order directional irradiance plus a slow vignetting/height term.
+def sh(n,t):
+ X,Y,Z=n.T;h,j,k=(t/100.).T
+ return np.stack([np.ones_like(X),X,Y,Z-1,X*Y,X*Z,Y*Z,X*X-Y*Y,3*Z*Z-2,h,j,h*j,h*h,j*j],1)
+def fit(k):
+ ix=np.flatnonzero(W[k]>.00001)
+ wt=W[k,ix].astype(float)
+ R=rotation(*C[k,:3])
+ M=sh(N[ix]@R.T, (V[ix]-origin)@R.T)
+ vals=np.log(linear(Q[k,ix].astype(float)/255.).clip(.007)/linear(anchor/255.))
+ cal=safe[ix]*wt*area[ix].clip(.005,14)
+ # Initialize using diffuse-only samples, then apply robust weights.
+ reg=np.diag([4,42,58,42,65,70,76,60,96,90,108,200,195,135])
+ rw=cal
+ for i in range(5):
+  A=M.T*rw
+  coef=np.linalg.solve(A@M+reg,A@vals)
+  diff=vals-M@coef
+  l=diff@[.24,.62,.14]
+  chrom=norm(diff-l[:,None])
+  rw=cal/(1+(l/.205)**2+(chrom/.24)**2)
+ # Reduce local highlight and occlusion outliers. Avoid extreme corrections at folds.
+ offset=M@coef
+ offset=offset.mean(1,keepdims=True)*.17+offset*.83
+ return ix,vals-offset.clip(-.82,.92),coef
+scores=np.zeros((256,len(V),3),'f')
+lights=[]
+for k in range(256):
+ i,r,f=fit(k)
+ scores[k,i]=r
+ lights.append(f)
+ if k%64==0:print(k,np.percentile(r,[10,50,90],axis=0),flush=True)
+np.save('dev/illum.npy',lights)
+# Prefer frontal angles for the facial features, maintain support for grazing and back views.
+near=np.minimum(np.arange(256),256-np.arange(256))
+W*=1.+2.*g(near[:,None],20)*fade(z,55,91)[None,:]
+def average(T):
+ return np.einsum('ij,ijk->jk',T,scores)/T.sum(0).clip(.0001)[:,None]
+C_mean=average(W)
+for p in range(3):
+ T=np.empty_like(W)
+ for k in range(256):
+  er=scores[k]-C_mean
+  lum=er@[.23,.62,.15]
+  ch=norm(er-lum[:,None])
+  T[k]=W[k]/(1.+(lum/.18)**2+(ch/.174)**2)
+ C_mean=average(T)
+np.savez('dev/solve.npz',delta=C_mean,mass=T.sum(0),weight=W.sum(0),views=(W>.03).sum(0),calibration=observed)
+# Save viewwise estimates separately for residual validation.
+for name,ks in [('front',np.r_[0:17,240:256]),('side',np.r_[42:79,178:215])]:
+ np.savez('dev/'+name+'.npz',delta=np.einsum('ij,ijk->jk',T[ks],scores[ks])/T[ks].sum(0).clip(.0001)[:,None],wt=T[ks].sum(0))
+

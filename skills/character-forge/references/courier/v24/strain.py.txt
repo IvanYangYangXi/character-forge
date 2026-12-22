@@ -1,0 +1,58 @@
+from mand import *
+import scipy.sparse.linalg as la
+p=np.load('dev/q14.npy')
+t=T
+q0=P[t]
+ed=q0[:,1:]-q0[:,:1]
+A=np.linalg.cholesky(ed@ed.transpose(0,2,1))
+D=np.linalg.inv(A)
+i=np.arange(len(t)*2)
+h=np.einsum('nij,jk->nik',D,np.array([[-1,1,0],[-1,0,1]])).reshape(-1,3)
+H=sp.coo_matrix((h.ravel(),(np.repeat(i,3),np.repeat(t,2,axis=0).ravel())),shape=(len(i),len(p))).tocsr()
+ar=norm(np.cross(ed[:,0],ed[:,1]))**.65
+ar=ar.clip(.025,7)
+W=sp.diags(np.repeat(ar,2))
+G=(H.T@W).tocsr()
+M=G@H
+r=sp.diags(np.bincount(t.ravel(),np.repeat(ar,3),minlength=len(P))*.022+.009)
+solve=la.factorized((M+r).tocsc())
+q=p.copy()
+def areas(v):return norm(np.cross(v[F[:,2]]-v[F[:,0]],v[F[:,3]]-v[F[:,1]]))
+for j in range(19):
+ d=(H@q).reshape(-1,2,3)
+ idx=np.where((np.abs(np.einsum('ijk,ijk->ij',d,d)-1).max(1)>.17)|(abs((d[:,0]*d[:,1]).sum(1))>.115))[0]
+ U,s,V=np.linalg.svd(d[idx],full_matrices=False)
+ ss=np.maximum(s,.778)
+ ss=np.minimum(ss,1.36)
+ scale=np.clip(np.sqrt(np.prod(ss,axis=1)),.807,1.28)/np.sqrt(np.prod(ss,axis=1))
+ ss*=scale[:,None]
+ diff=(U*(ss-s)[:,None,:])@V
+ step=G[:,np.stack([2*idx,2*idx+1],1).ravel()]@diff.reshape(-1,3)
+ # incrementally project back onto integrable edge fields
+ q+=1.26*solve(step-.11*r@(q-p))
+ if j in [0,4,9,18]:
+  print(j,np.percentile(areas(q)/areas(P),[0,1,99,100]).round(3),s.min().round(2),s.max().round(2),np.percentile(norm(q-p),[50,95,99,100]).round(3))
+delta=q-p
+# A shared 3D displacement across upper/lower lip contact patches.
+x,y,z=p.T
+index=np.where((y>1555)&(y<1580)&(z>72)&(abs(x-2)<33))[0]
+D=cKDTree(p[index]).sparse_distance_matrix(cKDTree(p[index]),3.8,output_type='coo_matrix').tocsr()
+D.data=g(D.data,0.87)
+sm=(D@delta[index])/D.sum(1).A
+wt=(smooth(8,2.3,abs(y[index]-1568.9))*smooth(76,87,z[index])*smooth(30,24,abs(x[index]-2)))[:,None]
+delta[index]+=(sm-delta[index])*wt
+tr=y-1568.9-.024*(x-2)
+delta[:,1]+=.36*tr*g(tr,2.2)*g(abs(x-2)-19.4,3.2)*g(z-88,4.1)
+q=p+delta
+aux=dict(np.load("dev/initialObjects.npz"))
+tree=cKDTree(p)
+for key,v in aux.items():
+ dist,ids=tree.query(v,8)
+ wt=1/(dist**2+.12)
+ offset=(delta[ids]*wt[:,:,None]).sum(1)/wt.sum(1)[:,None]*smooth(6,1.2,dist[:,0:1])
+ aux[key]=v+offset
+np.savez('dev/objects.npz',**aux)
+print("actual",np.percentile(areas(q)/areas(P),[0,1,99,100]))
+print('peak',p[np.argmax(norm(delta))])
+print('peak eyes',np.max(norm(delta[(p[:,1]>1620)&(p[:,1]<1640)&(p[:,2]>69)])))
+org=np.load('dev/provisional.npz');np.savez('dev/new.npz',**{k:org[k]+delta for k in org.files});np.save('dev/p4.npy',q)

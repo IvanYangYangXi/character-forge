@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+*.blend*
+*.log
+*.npz
+*.npy
+tmp*/
+output/
+.env

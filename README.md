@@ -1,1 +1,61 @@
-# AI-3D-
+# Character Forge · 单图角色制作 Skill
+
+从一张角色原画开始，让 Codex 在 Blender 中推进可编辑角色的制作、测量和返修。整理自「王室信使」V7–V40。默认目标是**静态展示角色**。
+
+> **游戏角色流程尚未完全跑通。** 已验证单图驱动的分件初模、毛发曲线、程序材质、多角度静帧、工程重开与局部修形。生产级拓扑、骨架、蒙皮、表情、LOD、毛发转换、引擎导入和实际运行性能仍需逐项验证。当前没有一键可交付 UE 或 Unity 游戏角色的承诺。
+
+## 使用
+
+在已安装该 Skill 的 Codex 新对话中，附上一张角色原画，发送
+
+```text
+$character-forge 用这张原画制作可编辑的 3D 角色，自动推进到完整展示版。
+```
+
+只有头像时默认做头颈肩。全身图默认做全身和头部特写。想限定用途或风格可以再加一句。Agent 负责观察原画、标注、测量、写入三维控制参数，运行脚本并看渲染返修。用户无需先准备转台、多视图或填写表格。
+
+**谁负责哪一步**　原画的语义识别、身份判断、遮挡推断和专项雕刻由具备视觉和本地执行能力的 Agent 完成。随附程序提供可重复的计算和初模搭建。原画视角以外的结构需要推断。命令行只传图片会完成测量，仍需 Agent 生成该图的重建计划。首轮截面初模仅用于检查比例，单图全自动达到王室信使 V40 的写实程度尚未验证。
+
+## 安装
+
+先准备 Blender 5.1 与 Python 3.10+。若命令行找不到 Blender，请将 BLENDER 环境变量设为可执行文件路径。使用有访问权的账户克隆仓库。
+
+```sh
+git clone https://github.com/IvanYangYangXi/character-forge.git
+cd character-forge
+python -m pip install -r requirements.txt
+python install.py
+```
+
+安装器仅复制 [skills/character-forge](skills/character-forge) 到当前用户的 Codex 技能目录，已有同名目录时停止。也可手动复制整个子文件夹。重新打开 Codex 或新建对话后使用。技能运行时不依赖此仓库的位置，不需要外部生成服务。项目使用的 Blender 资产和第三方插件如有需要另行准备。
+
+## 制作流程
+
+| 阶段 | 动作 | 判断依据 |
+| --- | --- | --- |
+| 识别与校准 | 锁定角色特征、画幅、姿态、尺度，剔除阴影与底座 | 分开记录可见与推断 |
+| 结构重建 | 分件截面、三维控制线、低密度控制面、五官与关节布线 | 正脸定身份，侧面定深度，斜面和扫光查曲率 |
+| 毛发与服饰 | 主发量、关键束、碎发分别拟合，领口与装饰独立 | 检查扭转、负空间、遮挡和穿插 |
+| 材质 | 分离底色、妆容、粗糙度、微法线和灯光 | 白模与同机位单变量对照 |
+| 返修与交付 | 小范围形态键、渲染、测量、保留回退点 | 在新角度验证，重开交付工程 |
+
+## 脚本与资料
+
+- [Skill 入口](skills/character-forge/SKILL.md) · [制作手册](skills/character-forge/references/workflow.md) · [参数与命令](skills/character-forge/references/plan.md)
+- [7 个可执行或可导入的 Python 模块](skills/character-forge/scripts) 涵盖入口、像素测量、拟合与发束、Blender 建模、多视图去光照、可逆修形和工程检查。另有独立的仓库安装器。
+- [历史算法索引](skills/character-forge/references/history.md) 对应 34 份历史脚本源代码，按版本保存在 references/courier。它们带有旧物体名、路径、拓扑和数据依赖，保留为 .py.txt 查阅。通用入口不执行其中任何文件。
+- [全身示例参数](skills/character-forge/assets/example.json) 记录一张 1080×1920 全身图的初模控制点。新角色重测，不要复用该角色的身份数据。[检查表](skills/character-forge/assets/review.csv) 会自动复制到项目。
+- 仓库只收录工具、手册、示例配置和部分数值测试数据。没有上传角色原画、完整 Blender 资产、MetaHuman 模板、视频、权重或访问凭据。不能仅凭本仓库还原原项目的全部历史工程。
+
+## 本地复验
+
+```sh
+python tests/test_forge.py
+python skills/character-forge/scripts/forge.py drawing.png measure01
+python skills/character-forge/scripts/forge.py drawing.png V001 --plan plan.json
+```
+
+后两行使用自备的原画和按该图标注的计划。每轮使用新输出目录。结果包括 character.blend、可独立检查的发型与服装、白模、各角度 PNG、标注、误差和资产检查报告。需要整圈静帧序列可加 --turn 36。
+
+6 组测试覆盖原始数值复算、源码完整性、三维点估计、曲线与发束、皮肤拟合和输入检查。Blender 烟雾测试另在本地使用一张王室信使全身参考帧，生成 5 个角度和正面白模，重新打开 69 个对象、21 个网格的初模并在副本试验局部形态键。这些检查不评价最终艺术质量。
+

@@ -1,0 +1,170 @@
+import bpy,sys,numpy as np
+from pathlib import Path
+O=bpy.data.objects;s=bpy.context.scene
+hair=bpy.data.collections['21  /  Hair and pins']
+def val(data,f='vector',n=3,dt='f'):
+ v=np.empty((len(data),n),dt);data.foreach_get(f,v.ravel());return v
+def read(o):
+ a=o.data.attributes;v=val(a['position'].data).reshape(len(o.data.curves),-1,3)*1000
+ return v
+
+def smooth(a,b,x):
+ t=np.clip((x-a)/(b-a),0,1)
+ return t*t*(3-2*t)
+def proj(v):
+ x,y,z=v.transpose(2,0,1)
+ d=(1300+y)*.999751-(z-1627)*.022302
+ return 600+3666.67*x/d,600-3666.67*((1300+y)*.022302+(z-1627)*.999751)/d
+def unit(a):return a/np.maximum(1.e-12,np.linalg.norm(a,axis=-1,keepdims=True))
+rng=np.random.default_rng(32752)
+guide=np.load('dev/guides.npz')
+cnt=[0,0]
+def path(key,N,n):
+ # Bishop frames, no ribbon twisting
+ g=guide[key]
+ T=unit(np.gradient(g,axis=0));U=np.empty_like(g)
+ U[0]=unit(np.cross([0,-1,0],T[0]))
+ for k in range(1,len(U)):U[k]=unit(U[k-1]-T[k]*np.dot(T[k],U[k-1]))
+ V=unit(np.cross(T,U))
+ t=np.linspace(0,1,n)[None,:]
+ def noise(f):return rng.normal(0,f,(N,1))
+ left=key=='L'
+ group=rng.choice(5,size=(N,1),p=[.06,.16,.41,.31,.06])
+ r=np.array([-1.42,-.8,-.29,.36,1.16])[group]+noise(.16)
+ end=np.clip(1+noise(.035 if left else .045)-.028*abs(r),.85,1.065)
+ u=t*end
+ u=np.maximum(u,0)
+ def at(y):
+  j=u*300;i=np.minimum(j.astype(int),299)
+  return y[i]+(y[i+1]-y[i])*(j-i)[:,:,None]
+ W=(5.70 if left else 2.53 if key=='R' else 7.70)*(.53+.61*np.sin(np.pi*t)**.7)*(1-.80*t**3)
+ dx=(r+noise(.075)*np.sin(4*t+noise(2.5)))*W
+ dy=(.18*(1-r**2)+noise(.225)+noise(.095)*np.sin(4*t+noise(2.5)))*W
+ P=at(g)+dx[:,:,None]*at(U)+dy[:,:,None]*at(V)
+ if key=='R':
+  P[:,:,2]+=noise(1.35)*t**2+noise(.70)*t
+  P[:,:,0]+=noise(.55)*t
+  P[:,:,1]+=noise(1.25)*np.sin(t*2.4)
+ return P
+for o in hair.objects:
+ if o.type!='CURVES':continue
+ v=read(o);n=v.shape[1]
+ x,y,z=v.transpose(2,0,1)
+ if x.max()<-8 or y.min()>-65 or z.max()<1660:continue
+ u,w=proj(v)
+ L=((u>568)&(u<684)&(w>345)&(w<440)&(y<-93)).any(1)&(w.max(1)>422)&(u.min(1)>526)&(u.max(1)<771)&(w.max(1)<532)
+ R=((u>710)&(u<823)&(w>355)&(w<443)&(y<-65)).any(1)&(w.max(1)>437)&(w.max(1)<612)&(u.max(1)<905)&(u.min(1)>626)
+ # open a finer separation between the two sweeps
+ fall=np.interp(w,[220,290,340,380,410,445,480,520],[697,661,624,596,576,542,503,452])
+ amt=smooth(236,350,w)*smooth(521,410,w)*smooth(82,113,-y)*smooth(-80,12,u-fall)*smooth(112,56,u-fall)
+ x-=amt*8.3
+ if not (L|R).any() and amt.max()<.01:continue
+ rad=o.data.attributes['radius'].data
+ a=val(rad,'value',1).reshape(len(v),-1)
+ for k,mask in enumerate([L,R]):
+  if not mask.any():continue
+  cnt[k]+=mask.sum()
+  main=mask&(rng.random(len(v))<(.168 if k==0 else .052))
+  aux=mask&~main
+  v[main]=path('LR'[k],main.sum(),n)
+  v[aux]=path(['LB','RB'][k],aux.sum(),n)
+  t=np.linspace(0,1,n)[None,:]
+  a[mask]=rng.uniform(.000016,.000031,(mask.sum(),1))*(.1+.9*smooth(0,.11,t))*(1-.989*smooth(.58,1,t)**1.3)
+  a[aux]*=.38 if k==0 else .40
+  a[main]*=.86 if not k else .82*(1-.50*smooth(.55,.95,t))
+ o.data.attributes['position'].data.foreach_set('vector',(v*.001).ravel())
+ rad.foreach_set('value',a.ravel());o.data.update_tag()
+print('relocated',cnt)
+# Additional tapered brow fibres follow the original root distribution
+b=O['XXVIII / Brows'];b2=b.copy();b2.data=b.data.copy()
+b.users_collection[0].objects.link(b2);b2.name='XXX / Brow loft'
+v=read(b2);N=len(v);t=np.linspace(0,1,v.shape[1])[None,:];sgn=np.sign(v[:,0,0])[:,None]
+def noise(f):return rng.normal(0,f,(N,1))
+v[:,:,0]+=noise(.25)+sgn*t*(.36+noise(.54))
+v[:,:,2]+=noise(.43)+t*(.6+noise(.8))
+v[:,:,1]-=np.sin(t*2.3)*(.45+noise(.16))
+b2.data.attributes['position'].data.foreach_set('vector',(v*.001).ravel())
+a=val(b2.data.attributes['radius'].data,'value',1).reshape(N,-1)
+a*=rng.uniform(.5,1.09,(N,1))
+b2.data.attributes['radius'].data.foreach_set('value',a.ravel())
+b2.data.update_tag()
+
+# smooth underlayer return on the temple
+under=O['XVIII / Hair foundation and gold clips']
+d=under.data.vertices
+v=val(d,'co')*1000
+x,y,z=v.T
+w=smooth(1620,1632,z)*smooth(1659,1640,z)*smooth(-72,-53,y)*smooth(-19,-39,y)*smooth(30,64,x)
+x-=7.0*w
+d.foreach_set('co',(v*.001).ravel());under.data.update()
+head=O['XXVIII / head'];m=head.data
+nt=m.materials[0].node_tree
+x,y,z=(val(m.vertices,'co')*1000).T
+def area(cx,cy,cz,dx,dy,dz):
+ return np.exp(-(((abs(x-2)-cx)/dx)**2+((y-cy)/dy)**2+((z-cz)/dz)**2))
+cheek=area(35,-83,1609,25,27,19)
+lid=area(33,-89,1620,17,14,4)
+lip=area(0,-102,1569,21,10,9)
+fore=area(12,-95,1674,41,25,35)
+alar=area(9,-108,1590,9,13,5.2)
+base=np.ones((len(x),3))
+for field,color in [(cheek,[.042,.118,.128]),(fore,[.055,.098,.08]),(lid,[-.085,-.16,-.17]),(lip,[-.035,-.158,-.138]),(alar,[-.14,-.24,-.22])]:
+ base+=field[:,None]*color
+m.attributes.new('XXX Tone','FLOAT_VECTOR','POINT').data.foreach_set('vector',np.float32(base).ravel())
+m.attributes.new('XXX Satin','FLOAT','POINT').data.foreach_set('value',np.float32(-.096*lip+.016*fore+.031*alar))
+def connect(attr,output,name,mode,layer):
+ n=nt.nodes.new('ShaderNodeAttribute');n.attribute_name=attr;n.location=(100,layer)
+ a=nt.nodes.new('ShaderNodeMixRGB');a.blend_type=mode;a.inputs[0].default_value=1;a.label=attr;a.name=attr;a.location=(320,layer)
+ inp=nt.nodes['Principled BSDF'].inputs[name]
+ nt.links.new(inp.links[0].from_socket,a.inputs[1]);nt.links.new(n.outputs[output],a.inputs[2]);nt.links.new(a.outputs[0],inp)
+connect('XXX Tone','Vector','Base Color','MULTIPLY',930)
+connect('XXX Satin','Fac','Roughness','ADD',620)
+nt.nodes['Normal Map'].inputs['Strength'].default_value=1.49
+for k in ['eyeLeft','eyeRight']:
+ nodes=O['XXVIII / '+k].data.materials[0].node_tree.nodes
+ nodes['Hue/Saturation/Value'].inputs['Value'].default_value=1.22
+ nodes['Principled BSDF'].inputs['Roughness'].default_value=.184
+O['Eyes'].data.energy*=1.50
+light=O['Fill'];light.data.energy*=1.07
+s['Bangs']='Rebuilt center and temple strands '+str(cnt)
+
+lash=O['XXVIII / Lashes']
+z=read(lash)[:,0,2]
+attr=lash.data.attributes['radius'].data
+r=val(attr,'value',1).reshape(len(z),-1);r[z<1629.5]*=1.47;r[z>=1629.5]*=1.11
+attr.foreach_set('value',r.ravel());lash.data.update_tag()
+for name in ['XXVIII / eyeLeft','XXVIII / eyeRight']:
+ bs=O[name].data.materials[0].node_tree.nodes['Principled BSDF']
+ bs.inputs['Coat Weight'].default_value=.012
+ bs.inputs['Emission Strength'].default_value*=1.055
+for sc in bpy.data.scenes:
+ sc.frame_set(1)
+ sc['Royal Courier']='V30 | guide locks & brow loft'
+ sc.use_fake_user=True
+bpy.context.preferences.filepaths.save_version=0
+bpy.context.preferences.filepaths.file_preview_type='NONE'
+bpy.data.texts[0].write('\nXXX / Brow loft 为额外眉毛。头部皮肤材质的 XXX Tone 和 XXX Satin 节点负责局部颜色和光泽。基础头部模型沿用 V28。')
+bpy.ops.wm.save_as_mainfile(filepath=str(Path.cwd()/'Courier_XXX.blend'),compress=True,relative_remap=False)
+import bpy,sys,time
+from pathlib import Path
+prefs=bpy.context.preferences.addons['cycles'].preferences
+prefs.compute_device_type='OPTIX';prefs.refresh_devices()
+for d in prefs.devices:d.use=d.type=='OPTIX'
+
+
+s=bpy.context.scene
+def draw(cam,w,h,ns,folder,frames,fmt='JPEG'):
+ s.camera=next(o for o in s.objects if o.type=='CAMERA' and o.name.startswith(cam))
+ s.cycles.device='GPU';s.render.use_persistent_data=True
+ s.cycles.samples=ns;s.cycles.adaptive_threshold=.011 if ns>20 else .021
+ s.render.resolution_x=w;s.render.resolution_y=h;s.render.image_settings.quality=98
+ s.render.image_settings.file_format=fmt;s.render.image_settings.color_depth='8'
+ for i in frames:
+  out=Path.cwd()/folder/('%03d'%i+('.jpg' if fmt=='JPEG' else '.png'))
+  if out.exists():continue
+  t=time.time()
+  s.frame_set(i+1);s.render.filepath=str(out)
+  bpy.ops.render.render(write_still=True)
+  print(out.name,round(time.time()-t,2),flush=True)
+order=list(dict.fromkeys([0,12,36,72,108,132,18,54,90,126,6,138]+list(range(144))))
+draw('B',1200,1200,30,'dev/lookE',[0,12,36])

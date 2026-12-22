@@ -1,0 +1,15 @@
+from front22 import *
+mh=Path(r'C:/Program Files/Epic Games/UE_5.8/Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/MeshFitting/Template/mean.obj')
+raw=mh.read_text().splitlines()
+H=np.array([l.split()[1:4] for l in raw if l.startswith('v ')],float)*10
+cur=json.loads((mh.parent/'curves_config.json').read_text())['data']
+orig=np.load('dev/orig23.npz')
+old=np.load('dev/parts23.npz')
+def model(k):return k['Lip and lid contact']+.65*(k['Soften cheek and chin']-k['Basis'])
+A=model(orig)
+def ids(name):return np.array(cur['crv_'+name]['vIDs'])
+if __name__=='__main__':
+ print(H.min(0),H.max(0));print(' '.join(n.removeprefix('crv_') for n,v in cur.items()if 'vIDs' in v and not n.endswith('_r')))
+ for name in ['eyelid_upper_l','eyelid_lower_l','lip_upper_outer_l','lip_lower_outer_l','nostril_l']:
+  if 'crv_'+name not in cur:continue
+  v=ids(name);print(name,len(v));print(np.c_[v,H[v],A[v]][::max(len(v)//5,1)].round(1))

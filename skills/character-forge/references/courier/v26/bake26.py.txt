@@ -1,0 +1,74 @@
+from map26 import *
+import shutil
+kind=sys.argv[1]
+res=int(sys.argv[2])
+pal=np.load('dev/palette'+kind+'.npz')
+out=Path(".")/('Textures' if 'final' in sys.argv else 'dev/maps'+kind)
+out.mkdir(exist_ok=True)
+def write(t,res):
+ rgb=srgb(pal['color'])*255
+ a=atlas(np.c_[rgb,pal['rough']*255],res,t)
+ mask=(a[:,:,3]>0).astype('uint8')
+ # Nearest valid texel gutter. Pad disjoint face and mouth islands independently.
+ ds,labels=cv2.distanceTransformWithLabels(1-mask,cv2.DIST_L2,5,labelType=cv2.DIST_LABEL_PIXEL)
+ pad=(mask==0)&(ds<=max(8,res//200))
+ ids=np.flatnonzero(mask)
+ a[pad]=a.reshape(-1,4)[ids[labels[pad]-1]]
+ del labels,ds,ids
+ src=Path('..')/'Courier_V25'/'Textures'
+ def file(typ):return f'Skin_{typ}.{1001+t}.png'
+ for typ in ('Color','Roughness'):
+  old=cv2.imread(str(src/file(typ)),0)
+  if len(old)!=res:old=cv2.resize(old,(res,res),interpolation=3)
+  # Only retain fine procedural micropigment and pore-scale variation. Avoid occluded UV gutters.
+  scale=res/(4096 if t==0 else 2048)
+  detail=old.astype('f')-cv2.GaussianBlur(old.astype('f'),(0,0),scale*(2.75 if typ=='Color' else 4.))
+  detail*=cv2.erode(mask,np.ones((7,7),'uint8'))
+  if typ=='Color':
+   p=a[:,:,2::-1]+(1.26*detail.clip(-6.,6.))[:,:,None]
+  else:
+   p=a[:,:,3]+.95*detail.clip(-12.,12.)
+  if typ=='Color':
+   # Keep fine lip ridges that otherwise vanish when projected at reference-video resolution.
+   red=fade(a[:,:,0]-a[:,:,1],67,84)*fade(a[:,:,1],98,77)
+   lipband=cv2.GaussianBlur(old.astype('f'),(0,0),1.6)-cv2.GaussianBlur(old.astype('f'),(0,0),7.0)
+   p+=(red*lipband.clip(-7,7)*1.21)[:,:,None]
+   del red,lipband
+   if t==0:
+    rng=np.random.default_rng(100126)
+    for step,power in [(4,1.4),(11,.96),(24,.69)]:
+     pat=rng.standard_normal((res//step,res//step),dtype='f')
+     patch=cv2.resize(pat,(res,res),interpolation=cv2.INTER_CUBIC)
+     patch*=cv2.erode(mask,np.ones((9,9),'uint8'))
+     patch*=power
+     for i,amp in enumerate((1.04,1.11,.77)):p[:,:,i]+=patch*amp
+     del patch
+
+  if res==4096 or 'final' in sys.argv:im=(p.clip(0,255)*257+.5).astype('uint16')
+  else:im=(p.clip(0,255)+.5).astype('uint8')
+  assert cv2.imwrite(str(out/file(typ)),im,[cv2.IMWRITE_PNG_COMPRESSION,3])
+  del im,detail,p
+ if t==0 and res==4096:
+  n=cv2.imread(str(src/file('Normal')))
+  region=(slice(2200,2620),slice(1610,2490))
+  zone=atlas(np.c_[LIP,V[:,1]],res,0)[region].copy()
+  lip=zone[:,:,0]
+  Y,X=np.indices(lip.shape)
+  rng=np.random.default_rng(1511)
+  folds=np.zeros_like(lip)
+  # Local tangent-space micro relief on the vermilion.
+  for i in range(121):
+   cx=rng.uniform(38,840)
+   cy=rng.uniform(60,363)
+   curve=cx+.13*(cx-440)*(Y-cy)/155.+rng.uniform(-.07,.07)*(Y-cy)+rng.uniform(1.,3.7)*np.sin((Y-cy)*rng.uniform(.023,.052))
+   folds-=g(X-curve,rng.uniform(1.08,2.9))*g(Y-cy,rng.uniform(13,57))*rng.uniform(.17,.49)
+  folds*=lip
+  dy,dx=np.gradient(folds)
+  c=n[region][:,:,::-1].astype('f')/127.5-1
+  c[:,:,0]-=dx;c[:,:,1]+=dy
+  c/=np.linalg.norm(c,axis=2,keepdims=True).clip(.01)
+  n[region]=np.uint8((c[:,:,::-1]*127.5+128).clip(0,255))
+  cv2.imwrite(str(out/file('Normal')),n,[1,3])
+ else:shutil.copy2(src/file('Normal'),out/file('Normal'))
+ print(t,res,flush=True)
+write(0,res);write(1,res//2)

@@ -1,0 +1,96 @@
+from fit40 import *
+base=Path('../Courier_V39/dev/paint.py').read_text(encoding='utf-8-sig')
+exec(base[base.index('data='):base.index('def paint_coeff')])
+# measured troughs, a narrow crest and separate alar roll
+central=vol(0,1598.4,3.7,3.4,-120,5)
+fall=vol(2,1594.4,6,3.5,-118,6)
+bridge=vol(5.8,1613,2.75,14,-107,11)
+rail=vol(1,1616,2.4,9,-109,10)
+tip=vol(6.2,1602.5,3,4.6,-114,7)
+alar=vol(10,1599,3.4,3.9,-110,5)
+upper=vol(8,1596,2.7,5.4,-111,6)
+# separate broad malar volume from a short upper fold
+line=19.1+.49*(1593-z)-.005*(1593-z)**2
+trough=g(a-line,2.22)*g(z-1588,9.5)*g(y+94,5)*smooth(1574,1583,z)
+roll=g(a-line-4.5,4.9)*g(z-1590,10.2)*g(y+93,6)
+shelf=vol(30.3,1608,10.3,6.2,-92,8)
+outer=vol(40,1613,16,5.6,-88,10)
+blush=vol(35,1598,16,12,-91,12)
+# eyelid crease tracking in canonical UV
+s=abs(u-609)+609
+t=v-4.7*(u<609)
+eye=smooth(-60,-79,y)*smooth(668,679,s)*smooth(752,741,s)*smooth(1608,1622,z)*smooth(1655,1641,z)
+ar=csv('Lids39');ar2=csv('Lids31')
+arc=nd.gaussian_filter1d(ar[:,1]*.44+ar2[:,1]*.56,3.7)
+dist=t-np.interp(s,ar[:,0],arc)
+fold=eye*g(dist,1.16)
+inner=eye*g(dist-.75,2.6)*g(s-683,9)
+curve=eye*g(dist-3.45,1.55)*g(s-711,24)
+wing=eye*g(s-741,6)*g(dist-3.5,5)
+lip=vol(7,1562,9,3,-100,6)*l
+bottom=vol(6,1557,12,3,-99,5)
+height=-.013*trough+.01*roll+.008*shelf-.012*fold+.006*curve+.009*lip-.009*upper
+H=np.zeros((4096,4096),'f');H[rows,cols]=height
+dy,dx=np.gradient(cv2.GaussianBlur(H,(5,5),.83));du=-dx[rows,cols]*11;dv=dy[rows,cols]*11
+for fn in ['Skin_Color','V27_Color','Skin_Normal','Skin_Roughness']:
+ name=fn+'.1001.png'
+ im=cv2.imread('../Courier_V39/Textures/'+name,-1)
+ raw=im[rows,cols].astype('f')
+ if fn.endswith('Color'):
+  rgb=raw[:,::-1]/257
+  def shade(w,r,g_,b):
+   rgb[:,0]+=w*r;rgb[:,1]+=w*g_;rgb[:,2]+=w*b
+  def value(w,k):shade(w,k,k,k)
+  shade(bridge,-5,-5,-4)
+  value(circle(599,550,6.6,17),13)
+  value(circle(634,547,7,24),-5)
+  value(tip,-16)
+  value(fall,-21)
+  value(central,9)
+  value(alar,16)
+  value(circle(639,594,5.5,7.5,.83),26)
+  shade(circle(586,602,7,9),39,39,32)
+  value(circle(570,577,10,17),-10)
+  value(circle(612,607,8,5),-4)
+  shade(blush,3,7,6)
+  value(outer,-9)
+  value(shelf,5)
+  shade(circle(496,552,46,32,.07),-22,-21,-20)
+  value(circle(540,574,13,22),-8)
+  shade(roll,3,2,2)
+  value(trough,-8)
+  shade(vol(21,1596,4.35,6.4,-94,4.8),-12,-13,-10)
+  value(vol(22.5,1599,4.6,5.6,-94,4),-10)
+  value(circle(667,632,14,16,-.3),15)
+  value(circle(680,659,16,18),6)
+  shade(lip,-12,-11,-9)
+  shade(l*g(a,7)*g(z-1563,2.6),6,4,6)
+  value(l*g(z-1566,1.5)*g(a-12,13),-13)
+  shade(bottom,-16,-19,-16)
+  if fn=='Skin_Color':
+   value(inner,-21)
+   value(curve,-9)
+   value(wing,-13)
+   value(fold*g(s-716,17),5)
+   value(eye*g(dist-5.3,3)*g(s-690,11),-10)
+   value(eye*g(dist+4,3)*g(s-742,8),-9)
+  out=np.rint(rgb[:,::-1].clip(4,254)*257).astype('uint16')
+ elif fn=='Skin_Normal':
+  n=raw/127.5-1
+  n[:,2]+=du;n[:,1]+=dv
+  out=np.rint(127.5+127.5*unit(n)).clip(0,255).astype('uint8')
+ else:
+  out=np.rint((raw/65535+.023*bridge+.022*tip+.024*fall-.021*alar-.014*rail+.017*outer-.025*shelf+.022*trough+.012*fold+.018*wing-.012*lip).clip(.18,.91)*65535).astype('uint16')
+ im[rows,cols]=out
+ assert cv2.imwrite('Textures/'+name,im,[16,2])
+ print(name,np.max(abs(raw-out),0))
+d=np.load('Measures/Corrections.npz')
+Q=C+sum(d[n] for n in d.files)
+x,y,z=Q.T;a=abs(x-2.5)
+crest=vol(31,1608,10.5,6,-92,8)
+low=vol(41,1613,14,6,-88,10)
+edge=vol(6.5,1601,3.5,5,-113,6)
+side=vol(10,1599,4,3.5,-110,6)
+lip=vol(7,1562,10,2.75,-100,5)
+np.savez('dev/attr.npz',satin=-.024*crest+.025*low+.027*edge-.028*side-.008*lip,gloss=.074*crest-.058*low-.085*edge+.105*side+.018*lip)
+

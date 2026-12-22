@@ -1,0 +1,35 @@
+import bpy,sys
+from pathlib import Path
+root=Path.cwd()
+head=bpy.data.objects['XXVII / head']
+mat=head.data.materials[0]
+nt=mat.node_tree
+nd=nt.nodes.get('Image Texture')
+im=nd.image
+name=im.name
+im.name='V27_Color.1001.png'
+im.filepath='//Variants/'+im.name
+face=bpy.data.images.load(str(root/'Textures'/name))
+face.name=name;face.colorspace_settings.name='sRGB';face.pack()
+face.filepath='//Textures/'+name
+nd.image=face
+previous=nt.nodes.new('ShaderNodeTexImage')
+previous.image=im;previous.name='V27 • minimal';previous.label='V27  |  Minimal';previous.location=(-1280,870)
+nt.links.new(nt.nodes['UV Map'].outputs[0],previous.inputs[0])
+blend=nt.nodes.new('ShaderNodeMixRGB');blend.blend_type='MIX'
+blend.location=(-557,689);blend.width=255
+blend.name='Eye Makeup';blend.label='眼妆浓度   •   0 V27   /   1 V28';blend.inputs[0].default_value=1.
+blend.use_custom_color=True;blend.color=(.47,.21,.115)
+nt.links.new(previous.outputs[0],blend.inputs[1]);nt.links.new(nd.outputs[0],blend.inputs[2]);nt.links.new(blend.outputs[0],nt.nodes['Mix (Legacy)'].inputs[1])
+for node in nt.nodes:node.select=node==blend
+nt.nodes.active=blend
+mat.name='XXVIII / Skin • Eye Makeup'
+for o in bpy.data.objects:
+ if o.name.startswith('XXVII /'):o.name=o.name.replace('XXVII /','XXVIII /')
+for s in bpy.data.scenes:
+ s.frame_set(1)
+ s['Head study']='Courier XXVIII | Eye Makeup factor in skin material | 0 V27 to 1 V28'
+head['Surface control']='Alar contour | XXVII retained. Eye Makeup in skin material controls colour only.'
+bpy.context.preferences.filepaths.save_version=0
+bpy.context.preferences.filepaths.file_preview_type='NONE'
+bpy.ops.wm.save_as_mainfile(filepath=str(root/'Courier_XXVIII_Textured.blend'),compress=True,relative_remap=False)

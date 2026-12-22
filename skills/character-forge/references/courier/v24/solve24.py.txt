@@ -1,0 +1,168 @@
+from section24 import *
+rails=np.load('dev/rails.npz')
+goal=rails['goal']
+p0=A.copy();p0[:N]=B+[3,140,-7]
+x,y,z=B.T
+u=abs(x)
+def subset(key):
+ ns=[v['vIDs'] for n,v in cur.items()if key in n and 'vIDs'in v]
+ return np.unique(np.concatenate(ns))
+def dist(key):return cKDTree(B[subset(key)]).query(B)[0]
+def solve():
+ # screened biharmonic surface solve in neutral space, both possible diagonals
+ ix=np.where((y>1374)&(y<1531)&(z>38)&(u<73))[0]
+ tris=T[(T<N).all(1)]
+ tris=tris[np.isin(tris,ix).any(1)]
+ i,j,k=tris.T
+ area=norm(np.cross(B[j]-B[i],B[k]-B[i])).clip(1e-6)
+ mass=np.bincount(tris.ravel(),np.repeat(area/12,3),minlength=N)
+ a,b,c=[q.ravel() for q in (tris,np.roll(tris,1,axis=1),np.roll(tris,-1,axis=1))]
+ weights=((B[a]-B[c])*(B[b]-B[c])).sum(1)/np.repeat(area*4,3)
+ w=sp.csr_matrix((weights,(a,b)),shape=(N,N))
+ w=w+w.T
+ lap=(sp.diags(w.sum(1).A1)-w)[ix][:,ix]
+ M=mass[ix].clip(.006)
+ D=goal[:N]-p0[:N]
+ crease=dist('eyecrease')
+ lid=dist('eyelid')
+ lip=dist('lip_')
+ nost=dist('nostril')
+ lock=smooth(5,0,lid)*21+smooth(3.8,0,lip)*12+smooth(3,0,nost)*5
+ weight=1+lock
+ length=1.85-1.05*smooth(11,1,np.minimum.reduce([lid,lip,nost]))
+ length+=1.82*smooth(4,13,u)*smooth(36,24,u)*smooth(1437,1450,y)*smooth(1477,1464,y)
+ # soften only the depth of the upper groove, transition to temple under fixed brow
+ master=rails['orbit']+rails['muzzle']*(1-rails['orbit'])
+ weight+=smooth(.22,.0,master)*17
+ W=sp.diags((weight*mass)[ix].clip(.004))
+ stiffness=sp.diags(length[ix]**4/M)
+ penalty=lap.T@stiffness@lap
+ collar=(.955*g(crease,1.78)*smooth(.55,1.92,lid)+.78*g(u-18.7,5.3)*g(y-1453,9.6)*smooth(.8,3.,nost)*smooth(75,91,z)+.64*g(u-30,10.)*g(y-1482,4.2)*smooth(1,3,lid)*smooth(70,83,z))[:,None]
+ turn=(lap@B[ix])*collar[ix]
+ result=spsolve((W+penalty).tocsc(),W@D[ix]-lap.T@stiffness@turn)
+ out=A.copy()
+ out[ix]+=smooth(0,.29,master[ix])[:,None]*(result+p0[ix]-out[ix])
+ # tarsal to malar transition: retain rounded inferior orbital support
+ support=g(y-1481,3.54)*g(u-29.,10.)*smooth(65,80,z)*smooth(1.2,4.5,lid)
+ out[:N,2]+=1.19*support
+ # Smooth orbital folds in the direction of the forehead at a consistent angular rate
+ a0,b0=F.ravel(),np.roll(F,1,1).ravel()
+ ind=np.where((y>1488)&(y<1510)&(z>72)&(u>11)&(u<50))[0]
+ Q=out[ind];v=Q[:,1];h=abs(Q[:,0]-2.67)
+ top=1640.1-.026*(h-31.1)**2+.018*(Q[:,0]-2.67)
+ dep=90.45-.30*(h-31)-.019*(h-31)**2
+ diff=Q[:,2]-dep
+ # continuous depth target along crease, smooth through folded layers
+ w=g(v-top,1.81)*smooth(13,24,h)*smooth(49,39,h)*g(diff,4)
+ out[ind,2]+=w*.39*(.36-diff)
+ # fit upper fold height from frontal arc relative to upper margin
+ loc=g(crease,2.22)*smooth(.55,3.32,lid)*smooth(71,83,z)
+ out[:N,1]-=loc*(.86+.40*g(u-25,8))
+ # explicit anterior contour of lower lip in anatomical radial coordinates
+ # map from midline arc length to a rounded target with continuous tangent
+ mer=np.array([2969,2968,15046,2967,13080,2966,13023,2878,12071,2879,12177,2880,12685,2881,12687,2882,12689,2883])
+ pts=approx(out)[mer]; arch=[93.86,95.,95.84,96.48,97.11,97.73,98.39,99.06,99.51,99.85,100.28,100.54,100.65,100.48,99.93,99.14,98.75,98.96]
+ corr=CubicSpline(np.r_[1401.,B[mer,1],1424.4,1426.],np.r_[0.,arch-pts[:,2],0.,0.],bc_type='natural')
+ out[:N,2]+=corr(y.clip(1401,1426))*smooth(97,109,z)*g(u,11)
+ # fair the trough to the cheek without eliminating the waterline
+ inner=dist('eyelid_lower')
+ low=smooth(1486.85,1484.35,y)*smooth(1470,1479,y)*smooth(.9,2.95,inner)*g(u-31,12)*smooth(73,89,z)
+ ii=np.where(low>.001)[0]
+ dd=sp.csr_matrix((np.ones(len(a0)),(a0,b0)),shape=(len(A),len(A)))[ii]
+ dd=sp.diags(1/dd.sum(1).A1)@dd
+ for j in range(13):
+  out[ii,2]+=.84*low[ii]*(dd@out[:,2]-out[ii,2])
+ # contact manifold. Fit a common smooth 3D motion for both adherent mucosal boundaries.
+ X,Y,Z=A.T
+ ids0=np.where((abs(Y-1569.6)<10.)&(abs(X-3)<31)&(Z>66))[0]
+ verts=A[ids0]
+ kd=cKDTree(verts)
+ diff=out[ids0]-verts
+ d=kd.sparse_distance_matrix(kd,7,output_type='coo_matrix').tocsr()
+ d.data=g(d.data,2.05)
+ sm=(d@diff)/d.sum(1).A
+ w=(smooth(4.8,1.5,abs(verts[:,1]-1569.73))*smooth(72,79,verts[:,2])*smooth(30,23,abs(verts[:,0]-3)))
+ out[ids0]+=w[:,None]*(sm-diff)
+ return out
+def check(p):
+ def area_vector(v):return np.cross(v[F[:,2]]-v[F[:,0]],v[F[:,3]]-v[F[:,1]])*.5
+ for v in (p0,A):
+  a=area_vector(v);b=area_vector(p);j=np.where((a*b).sum(1)<0)[0]
+  j=j[(p[F[j,0],1]>1540)&(p[F[j,0],2]>54)]
+  print('negative',len(j),p[F[j[:4],0]].round(1))
+  idx=np.where(norm(p[F[:,0]]-A[F[:,0]])>.1)[0];print('ratios',np.percentile(norm(b[idx])/norm(a[idx]),[0,.5,50,99.5,100]).round(3))
+ print('p shift',np.percentile(norm(p-A),[50,90,95,99,100]))
+ for key in ['eyelid_upper_l','eyelid_lower_l','nostril_l','lip_upper_outer_l']:
+  j=ids(key);print(key,np.round((p[j]-A[j])[::7],2).tolist())
+def lashes(q):
+ p=old['Lashes'].reshape(-1,18,3).copy()
+ d,i=cKDTree(approx(A)).query(p[:,0],8)
+ w=np.exp(-d**2/2)
+ w/=w.sum(1)[:,None]
+ p+=np.sum((approx(q)-approx(A))[i]*w[:,:,None],axis=1)[:,None,:]
+ k=(np.arange(len(p))%270)>=185
+ p[k]=p[k,:1]+.62*(p[k]-p[k,:1])
+ return p.reshape(-1,3)
+if __name__=='__main__':
+ from metric24 import regularize
+ p=regularize(solve())
+ # mandibular transition — solve a smooth field from jowl to corners, independently of lip detail
+ from scipy.interpolate import NdBSpline
+ i=np.where((A[:,1]>1518)&(A[:,1]<1592)&(A[:,2]>43)&(abs(A[:,0]-3)<62))[0]
+ knots=[np.arange(-100.,103.,8.),np.arange(1480.,1635.,7.)]
+ m=NdBSpline.design_matrix(A[i,:2],tuple(knots),(3,3)).tocsr()
+ base=m.T@m
+ a=(m@sp.linalg.spsolve((base+sp.eye(base.shape[0])*.26).tocsc(),m.T@(p[i]-A[i])))
+ xx,h0,d=A[i].T;u0=abs(xx-3.)
+ w0=smooth(1524,1541,h0)*smooth(1565.,1550.,h0)*smooth(45,67,d)*smooth(58,42,u0)
+ w0*=1-smooth(18,6,u0)*smooth(1544,1557,h0)
+ p[i]+=w0[:,None]*(A[i]+a-p[i])
+
+ check(p)
+ from brow23 import sculpt
+ aux={key:rails[key] for key in ['eyeLeft','eyeRight','eyeEdge']}
+ # register the narrow wet margin over the inner lid, on sphere-centred arcs
+ rim=aux['eyeEdge']
+ for sign,key in [(1,'eyeLeft'),(-1,'eyeRight')]:
+  j=np.where(rim[:,0]*sign>0)[0]
+  mid=center(aux[key])
+  v=rim[j]-mid
+  U=abs(rim[j,0]-2.6)
+  up=smooth(-3.7,-.42,v[:,1])
+  ang=(.96*up-.71*(1-up))*smooth(17,26,U)*smooth(45,37,U)/13.6
+  c0,s0=np.cos(ang),np.sin(ang)
+  v[:,1],v[:,2]=v[:,1]*c0+v[:,2]*s0,v[:,2]*c0-v[:,1]*s0
+  rim[j]=mid+v
+ aux['Brows']=sculpt(p)
+ aux['Lashes']=lashes(p)
+ aux['teeth']=models['teeth']['v']+[3,144,-9.8]
+ np.save('dev/control.npy',p)
+ np.savez('dev/target.npz',**{k:orig[k]+(p-A) for k in orig.files})
+ np.savez('dev/parts24.npz',**aux)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,51 @@
+# 计划格式与工具用法
+
+宿主 Python 3.10+ 用 NumPy 和 Pillow。Blender 5.1 后台脚本只需内置 bpy 与 NumPy。优先已有安装，可在项目虚拟环境运行 `python -m pip install numpy Pillow`。Blender 不在 PATH 时设置 BLENDER 或给 forge.py 传 --blender 可执行文件路径。所有脚本按 UTF-8 读写。图片用 JPEG 或 PNG，按 EXIF 旋转后的尺寸。测量和建模的输出目录必须分别是新路径，失败重试也保留上次日志。
+
+## 由 Agent 书写 plan.json
+
+assets/example.json 是 1080×1920 带底座全身图的标注示例，约定正视、近似正交。下方仅为字段示范，必须逐图重测。先从 source.json 的 rows 查看 [行号,左界,右界]。对透明图优先用 alpha，纯背景图用每行边缘颜色粗估。边界包含道具时逐区剔除。背景复杂时用可信轮廓遮罩辅助标注。极端透视先校准投影，不要把画面宽度直接当人体宽度。
+
+```json
+{
+  "size":[800,1000], "axis":400, "floor":930, "m_per_pixel":0.00035,
+  "inferred":["仅有正面，颅后和发束深度据侧面体积推断"],
+  "angles":[0,45,-45,90,-90,180], "samples":6,
+  "zones":{"bridge":[350,420,450,520]},
+  "materials":{
+    "skin":{"swatch":[454,492,490,523],"skin":true,"roughness":0.48,"micro":0.00007},
+    "dark":{"rgb":[42,26,18],"roughness":0.55}
+  },
+  "parts":[{"name":"Head","group":"Anatomy","mat":"skin",
+    "rows":[[160,380,420,0,25],[300,200,600,0,215],[530,220,580,8,210],[700,339,461,84,75]],
+    "sides":96,"smooth":0.03,"relief":[[400,505,27,60,43]]}],
+  "lines":[{"name":"Brow","group":"Face","mat":"dark","points":[[444,365,208],[508,351,199],[546,366,171]],"radius":4,"taper":true}],
+  "hair":[{"name":"Fringe","mat":"dark","points":[[455,206,170],[402,297,231],[303,401,216]],"width":28,"count":100,"radius":1.1}]
+}
+```
+
+- 所有位置均为原图像素，左上原点。三维点 [x,y,d] 的 d 正向朝向相机，后方可负。世界坐标等于 [x−axis,−d,floor−y] 乘 m_per_pixel。以真实身高或注明的假设尺度除以角色像素高度。圆形转台围绕 axis。三角度以上可用 --turn 36 代替 angles 生成均匀转台 PNG 序列。高分辨率先使用小样图与成比例标注。
+- parts 为分件截面。rows 按严格递增 y 写 [y,左x,右x,深度中心,深度半径]。宽度、半径必须为正。弯折位置多加控制段。水平或回折物体分件或改用沿空间路径扫掠。smooth 为二阶差分正则强度。sides 为环向采样数。pleats 可传 [褶数,相对幅度]。relief 各项为 [中心x,中心y,水平标准差,垂直标准差,朝前增量]，分布在前表面独立形态键。不要用它挤出眼球、鼻孔、口腔或手指。
+- lines 是有半径的细线或滚边，hair 是引导线生成的锥形子束，width 为散布尺度，count 是根数。引导点不要重复或急转。生成曲线的隐藏副本用于检查路径，改 points 后重新生成，未建立实时驱动。白模渲染自动隐藏 Hair、Costume、Accessories 组。解剖和眼部用 Anatomy、Face。各分件的曲面 UV 是初始展开，最终需要检查拉伸、重排及消除跨物件的贴图重叠。
+- 材质 swatch 取皮肤或布料内无遮挡的小矩形 [左,上,右开,下开]，与 rgb 的 0–255 三通道任选一种。优先 swatch。用对数亮度慢变拟合估算局部代表色。micro 控制程序凹凸距离，单位米。法线细节与粗糙度是估计。zones 使用相同矩形格式，只有左右各含一个目标暗槽的区域才解释 trough_gap_px 和 dark_centers。亮带计数不是解剖宽度。
+- 多视图已标定时可选 landmarks。每个键写成 {"prior":[x,y,d],"views":[[相机矩阵,[u,v],权重],...]}。矩阵为 2×4 仿射投影，从原图三维像素坐标映射到对应视图。lines 和 hair 的 points 可填键名。measure.json 输出各视图残差。一个视图无法恢复深度。透视相机请另做光线拟合。
+- 输出 source.json、plan.json、resolved.json、measure.json、review.csv、character.blend、view_角度.png、clay.png、audit.json 及两份日志。silhouette 比较有重合的行，两侧分别计算候选减参考。另查缺失行和不应计入的发饰、地台、阴影。
+
+## 精修和工程检查
+
+在已有工程中测定局部坐标、目标偏移、作用半径和保护区后，给 refine.py 传 JSON。anchors 每行 [局部x,y,z,偏移x,y,z,支撑半径]，单位是物体局部 Blender 单位。不要直接填图片像素。先对齐世界尺度，再用对象逆变换换算。mask 可指定顶点组。示例只解释格式。
+
+```json
+{"object":"Head","name":"Candidate 01","max_delta":0.0003,"anchors":[[0,-0.1,1.5,0,-0.00025,0,0.021]]}
+```
+
+```
+blender -b --factory-startup --disable-autoexec base.blend --python-exit-code 1 -P S/scripts/refine.py -- local.json new.blend
+blender -b --factory-startup --disable-autoexec new.blend --python-exit-code 1 -P S/scripts/audit.py -- audit-new.json
+```
+
+局部紧支撑核将多点位移拟合为连续场，按三角面方向和边长检查自适应缩步。脚本只支持独立本地网格和相对形态键，输出独立键、副本与同名 JSON。形变检查范围是控制网格。需要另查自交、接触、绑定与渲染。audit 的摘要只比较基础网格与 UV，不覆盖所有外链与贴图内容。
+
+## 多视图皮肤
+
+`python S/scripts/skin.py samples.npz skin.npz` 适合已完成相机和表面对应的项目。K 帧、N 个相同的顶点或 UV 采样点。写入 rgb [K,N,3] 的 0–255 sRGB、weights [K,N] 的可见性和视角权重、normals [K,N,3] 的相机空间单位法线、positions [K,N,3] 的相机空间相对位置（以头部半径归一化）、neutral [N] 的健康无妆皮肤置信度。遮挡填有限值并将权重置零。按相机投影并做深度测试，参考 V26/project26。输出线性 linear_base、confidence、views。无观测处禁用默认颜色，按置信度在表面补齐并烘焙至 UV，再独立加妆容。单图仅估色，不承诺恢复真实无光照扫描。

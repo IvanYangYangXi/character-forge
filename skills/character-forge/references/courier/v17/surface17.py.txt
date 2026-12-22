@@ -1,0 +1,50 @@
+from fair import *
+import cv2
+cv2.setNumThreads(1)
+def sample(file):
+ d=np.load('dev/dense_'+file+'.npz')
+ p=d['v'];f=d['f']
+ n=norms(p,f);tree=cKDTree(p)
+ return p,n,tree,f
+def residual(s,indices,r=8):
+ P,N,tree,F=s
+ results=[]
+ for k in np.array_split(indices,1+len(indices)//128):
+    n=N[k];t=unit(np.cross(n,np.array([0,1.,.16])));b=np.cross(n,t)
+    q=P[k];arr=tree.query_ball_point(q,r)
+    i=np.repeat(np.arange(len(k)),list(map(len,arr)));j=np.concatenate(arr)
+    idx=np.where(np.sum(n[i]*N[j],1)>.65)[0];i=i[idx];j=j[idx]
+    D=P[j]-q[i]
+    x=np.sum(D*t[i],1)/r;y=np.sum(D*b[i],1)/r;z=np.sum(D*n[i],1)
+    M=np.stack([np.ones(len(i)),x,y,x*x,x*y,y*y],1)
+    w=np.maximum(.0,1-norm(D)**2/r**2)**2
+    A=np.zeros((len(k),6,6));v=np.zeros((len(k),6))
+    np.add.at(A,i,M[:,:,None]*M[:,None,:]*w[:,None,None]);np.add.at(v,i,M*col(w*z))
+    H=np.linalg.solve(A+np.eye(6)*1.e-7,v[:,:,None]).squeeze(2)
+    std=np.sqrt(np.bincount(i,(z-(M*H[i]).sum(1))**2*w)/np.bincount(i,w))
+    results.extend(std)
+ return np.array(results)
+def main(file='fair'):
+ s=sample('v');a=sample(file);p,n,tree,f=s;x,y,z=p.T
+ u=abs(x-4)
+ r0=(z>53)&(n[:,2]>.29)&(u<59)&(u>24)
+ zone={'cheek':r0&(y>1584)&(y<1615),'prejaw':r0&(y>1550)&(y<1584)&(u>28),'temple':(u>48)&(u<64)&(y>1616)&(y<1656)&(z>47)&(n[:,2]>.24),'chin':(y>1535)&(y<1554)&(z>76)&(u<24)&(n[:,2]>.45),'forehead':(y>1656)&(y<1682)&(z>70)&(u<47)}
+ front=np.ones(len(p),bool)
+ for surf in (s,a):
+    q=project(surf[0],0);i,j=np.rint(q[:,:2]).clip(0,1439).astype('int32').T
+    depth=np.full((1440,1440),-500.,np.float32);np.maximum.at(depth,(j,i),q[:,2])
+    front&=(cv2.dilate(depth,np.ones((5,5),'u1'))[j,i]-q[:,2]<3.)
+ summary={}
+ for label,m in zone.items():
+    ids=np.where(m&front)[0]
+    # 2mm samples picked deterministically on baseline and carried by vertex ID
+    ids=ids[np.unique(np.rint(p[ids]/1.9),axis=0,return_index=True)[1]]
+    vals=np.array([residual(b,ids)for b in [s,a]])
+    ps=(np.percentile(vals,[50,90],axis=1)*1000).round(2).tolist()
+    summary[label]=dict(n=len(ids),median_um=ps[0],p90_um=ps[1])
+    print(label,len(ids),ps,flush=True)
+ Path('preview/Surface.json').write_text(json.dumps(summary,indent=1))
+if __name__=='__main__':main()
+
+
+

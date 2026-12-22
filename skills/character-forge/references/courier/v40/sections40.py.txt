@@ -1,0 +1,30 @@
+from pathlib import Path
+d=Path('../Courier_V37/dev')
+s=(d/'slices.py').read_text(encoding='utf8')
+s="""from study import *
+fits=np.load('Measures/Corrections.npz')
+V=C.copy()
+cur=V+sum(fits[k]for k in fits.files)
+parts=[('nose',0,0,16,6,1584,1614,92,122,0,446,441,328),('mouth',0,0,18,0,1549,1572,85,108,0,503,577,224),('chin',0,14,42,22,1576,1618,64,106,0,518,425,333),('tip',1,-119,-107,-116,1580,1612,-2,30,36,170,448,300)]
+def edge"""+s.split('def edge')[1]
+s=s.replace('point(p,k)','(project(p,k)+.5)').replace('region_0jaw_1nose_2mouth_3eye,cut_mm,z_mm,V36_mm,V37_mm','region_0nose_1mouth_2chin_3tip,cut_mm,z_mm,V39_mm,V40_mm')
+s='\n'.join(x for x in s.splitlines() if not x.startswith('np.savez'))
+exec(s)
+t=(d/'Slices.template').read_text(encoding='utf8').replace('V37','V40').replace('V36','V39').replace('Clay37','Clay40').replace('Trace.html','Edges.html').replace('下颌测量','鼻唇轮廓').replace('Lid.html','Readings.html').replace('下睑测量','妆容测量').replace('36vh','31vh')
+t=t.replace('<button value="jaw">下颌与颈部</button>','').replace('<button value="eye">下眼睑</button>','<button value="chin">苹果肌</button><button value="tip">鼻头半宽</button>').replace("'jaw'","'tip'").replace("pick('tip')","pick('nose')").replace("let kind='tip'","let kind='nose'").replace("k==='tip'?'靠近下巴'","k==='tip'?'鼻尖'").replace("k==='tip'?'靠近耳下'","k==='tip'?'鼻根方向'").replace("step=kind==='tip'?5:2","step=kind==='chin'?4:2")
+t=t[:t.index("{jaw:'")]+"""{tip:'前后移动切面，观察鼻尖到鼻翼的半宽。鼻尖处只露出很短一段。两版都有交点的部分才显示。',nose:'从中线向外侧移动，观察鼻尖与鼻翼的前后深度。',mouth:'从中线向外移动，重点看下唇靠近唇缝处以及底缘转折。',chin:'从鼻翼旁向颧骨下方移动。看鼻唇沟上段和面颊的起伏，越向右代表越靠前。'}"""+t[t.index('[k]\n draw()'):]
+t=t.replace('口角与面颊','下唇弧面').replace('原始读数','截面数据').replace("pick('nose')","pick('mouth')")
+Path('preview/Sections.html').write_text(t.replace('SLICE_DATA',Path('dev/Slices.json').read_text()),encoding='utf8')
+# independent transverse-depth cuts; half width of tip at fixed distance behind the nose
+for i,P in enumerate([V,cur]):
+ data=[]
+ for h in [-118,-117,-116,-115,-114]:
+  q=edge(P,1,h)
+  z=np.arange(1591,1602,.5);r=curve(q,z,1)
+  l=curve(edge(P*np.array([-1,1,1])+[5,0,0],1,h),z,1)
+  for za,rr,ll in zip(z,r,l):
+   if min(rr,ll)>0:data.append([h,za,ll,rr,ll+rr])
+ a=np.array(data)
+ print(i,[np.round(np.median(a[a[:,0]==y,-1]),2)for y in [-118,-117,-116,-115,-114]])
+ dump('TipCut'+str(i+39),a,'y,z,left,right,total_mm')
+

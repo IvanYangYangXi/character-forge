@@ -1,0 +1,17 @@
+from measure40 import *
+boxes=[(0,583,520,55,51),(0,556,570,104,49),(0,676,463,68,18),(0,658,510,77,30),(0,670,533,100,62),(0,465,533,85,61),(0,654,613,50,58),(20,405,586,69,75),(20,340,570,70,60),(0,524,683,170,50)]
+def compare(v):
+ r=sample(31);m=sample(v)
+ print(v,'L* difference',np.round(m-r,1))
+ n=nose(v);l=lid(v);lr=lid(31)
+ print('span,peak_x,peak_L,bright',np.array([n[a-522:b-522,3:].mean(0)for a,b in [(528,566),(568,583),(585,599)]]).round(1))
+ print('lid',np.abs(l[:,1:]-lr[:,1:]).mean(0).round(2))
+ def err(k,x,y,w,h):return np.mean(abs(luma(v,k)[y:y+h,x:x+w]-luma(31,k)[y:y+h,x:x+w]))
+ print('mae',np.array([err(*b)for b in boxes]).round(2))
+ print('width',one(v,0)[[3,4,7,10]])
+ for k in [36,108]:
+  p,r=profile(v,k),profile(31,k)
+  a=(p-r)[140:174,1]
+  print(k,np.abs(a).mean().round(2),a[::3].round(1))
+if __name__=='__main__':
+ for arg in sys.argv[1:]:compare(int(arg)if arg.isnumeric()else arg)

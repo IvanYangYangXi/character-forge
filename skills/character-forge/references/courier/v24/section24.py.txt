@@ -1,0 +1,21 @@
+from read24 import *
+sys.path.append('../Courier_V18/dev')
+from dna16 import models,B
+N=len(B)
+def center(v):return np.linalg.lstsq(np.c_[v*2,np.ones(len(v))],(v*v).sum(1),rcond=None)[0][:3]
+if __name__=='__main__':
+ for name in ['eyeLeft','eyeRight']:
+  e=models[name]['v'];u=np.load('dev/'+name+'uv.npy')
+  k=np.argmin(norm(u[:,:2]-.5)+1*(e[:,2]<90));print(k,e[k],u[k],old[name][k],proj(old[name][[k]],C[0]))
+  v=ids('eyelid_upper_'+('l' if name=='eyeLeft' else 'r'))
+  print(np.c_[B[v]-center(e),norm(B[v]-center(e)),A[v],proj(A[v],C[0])][::5].round(2))
+ x,y,z=B.T
+ for b in [1493,1484,1472,1460,1452,1446,1435,1424,1417,1410]:
+  L=[]
+  for i in [0,5,10,14,18,22,26,32,38,46,55]:
+   r=np.hypot(x-i,y-b);j=np.argmax(z-r*5)
+   L.append([z[j],A[j,2],A[j,2]-z[j]])
+  print(b,np.int32(np.round(np.array(L))).T.tolist())
+ for name in ['lip_upper_outer_l','lip_lower_outer_l','lip_upper_inner_l','lip_lower_inner_l','nostril_l']:
+  v=ids(name);print(name,np.round(np.c_[B[v,1:],A[v,1:],A[v,2]-B[v,2]][::7],1).tolist())
+

@@ -1,0 +1,28 @@
+from geom import *
+import cv2
+cv2.setNumThreads(4)
+def read(f,w=720):
+    return cv2.resize(np.asarray(Image.open(f).convert('RGB')),(w,w),interpolation=cv2.INTER_AREA)
+def get(k,tag,w=720):
+    return read((src/('V2/scan/%03d.png'%k) if tag=='ref' else src/('V6/turn/%03d.jpg'%k) if tag=='old' else root/tag/('%03d.jpg'%k)),w)
+def foreground(im):
+    # Robust row-wise background colour from the side margins.
+    h,w=im.shape[:2]
+    bg=np.median(np.concatenate([im[:,0:14],im[:,-14:]],axis=1),axis=1)
+    a=im.astype('f4')
+    c=np.linalg.norm(a-bg[:,None,:],axis=2)
+    m=(cv2.GaussianBlur(c,(0,0),1.9)>23).astype('uint8')
+    return cv2.morphologyEx(m,cv2.MORPH_CLOSE,np.ones((5,5),np.uint8))
+def borders(im):
+    m=foreground(im)
+    left=np.argmax(m,1);right=m.shape[1]-1-np.argmax(m[:,::-1],1)
+    return np.c_[left,right]
+if __name__=='__main__':
+ for k in [0,30,58,86,116,150,170,198,226]:
+    a,b=[get(k,tag) for tag in ('ref','old')]
+    x,y=borders(a),borders(b)
+    print(k)
+    for h in range(150,600,50):
+        print(h*2,x[h]*2,(y[h]-x[h])*2,end=' | ')
+    print()
+

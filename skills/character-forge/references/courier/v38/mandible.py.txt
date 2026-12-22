@@ -1,0 +1,91 @@
+from margins import *
+from scipy.optimize import lsq_linear
+def csv(name):return np.loadtxt('Measures/'+name+'.csv',delimiter=',',skiprows=1)
+def frontprior():
+ # V36 and V37 front edge at matched centre-relative columns. preserve tip and upper face
+ f=csv('Face31');a=csv('Face36');b=csv('Face37')
+ u=a[:,0];mask=(abs(u)>32)&(abs(u)<104)
+ t=np.interp(u,f[:,0],f[:,1]);mix=(b[:,1]-a[:,1])
+ fac=np.clip(np.dot(mix[mask],(t-a[:,1])[mask])/np.dot(mix[mask],mix[mask]),0,.33)
+ print('front mandible V37 fraction',fac)
+ # determine the weight of the posterior V37 change by under-ear region only
+ r,s,p=[csv('Angle'+str(v))for v in [31,36,37]]
+ posterior=[]
+ for k in np.unique(p[:,0]):
+  x=project(np.array([[54,-21,1564]]),int(k))[0,0]
+  good=(p[:,0]==k)&(abs(p[:,1]-x+12)<20)&(r[:,4]*s[:,4]*p[:,4]>0)
+  if good.sum()>2:posterior.append([k,*np.median(np.c_[r[good,2]-s[good,2],p[good,2]-s[good,2]],axis=0)])
+ dump('Ramus',np.array(posterior),'frame,ref_minus_36,37_minus_36')
+ # rear: retain most height but restore some lost width under lobule, soften loft discontinuity.
+ back=smooth(-61,-26,Y)
+ base=F['J']*(fac+(1-fac)*back)[:,None]
+ base[:,0]*=(.64+.28*smooth(-32,-10,Y))
+ # remove steep local peak below angle, move turn slightly forward and support the lower body
+ base[:,2]*=.87
+ side=np.tanh((X-2.5)/6.)
+ base[:,0]+=side*(.63*g(A-47,12)*g(Y+38,13)*g(Z-1556,9)-.76*g(A-53,9)*g(Y+12,9)*g(Z-1572,11))
+ base[:,2]-=g(A-36,13)*g(Y+60,15)*g(Z-1547,14)*.61
+ return base-F['J']
+def basis(p):
+ x,y,z=p.T;u=abs(x-2.5)
+ def peak(a,b,c,w,d,h):return g(u-a,w)*g(y-b,d)*g(z-c,h)
+ def comp(q,k):
+  arr=np.zeros((len(q),3));arr[:,k]=q
+  return arr
+ fade=smooth(1561,1541,z)
+ r=[comp(-peak(0,y0,1531,23,d,19)*fade,2)for y0,d in [(-88,11),(-76,13),(-64,12),(-52,13),(-41,11)]]
+ r.extend([comp(-peak(23,y0,1539,12,16,14)*smooth(1562,1545,z),2) for y0 in [-77,-56]])
+ r.extend([comp(peak(0,-92,1543,23,9,10),1),comp(peak(0,-94,1537,20,9,7),1),comp(peak(0,-38,1521,28,19,21),1)])
+ return np.stack(r,2)
+def assemble():
+ data=csv('Edges')
+ o=frontprior();A0=[];b0=[];w0=[];guide=[]
+ sub=(Y<-21)&(Z>1500)&(Z<1560)&(A<44)
+ ids=np.where(sub)[0]
+ for k in ks:
+  if k in [22,26,30,34,38,40,104,110,114,118,122]:continue # held out
+  uv=project(B[ids],k)
+  for kind in range(3):
+   f=data[(data[:,0]==k)&(data[:,1]==kind)]
+   if len(f)<9:continue
+   u=f[:,2];v=f[:,4];d=f[:,3]-v
+   if kind==0:good=(u>=u.min()+6)&(u<=u.max()-9)
+   else:good=(v<515)&(u>u.min()+3)&(u<u.max()-4)
+   # reject inconsistent non-tangent contour hits
+   slopes=nd.gaussian_filter1d(np.gradient(v,u),3)
+   xy=np.c_[u,v] if kind==0 else np.c_[v,u]
+   good&=abs(slopes)<1.22
+   normal=np.c_[-slopes,np.ones_like(u)] if kind==0 else np.c_[np.ones_like(u),-slopes]
+   uv0=uv[None]-xy[:,None]
+   m=np.sum(uv0*normal[:,None],axis=2)
+   pick=(np.sum(uv0**2,axis=2)+10*abs(m)).argmin(1)
+   sel=ids[pick]
+   good&=(abs(m[np.arange(len(sel)),pick])<3.9)
+   if not good.any():continue
+   sel=sel[good];n=normal[good];q=B[sel]
+   grad=np.stack([((project(q+.1*ax,k)-project(q,k))*n).sum(1)*10 for ax in np.eye(3)],1)
+   row=(basis(q)*grad[:,:,None]).sum(1)
+   target=d[good]-(o[sel]*grad).sum(1)
+   weight=np.ones(len(sel))*(1. if k<72 else .53)*([1,.61,.52][kind])
+   if min(k,144-k)<28:
+    weight*=.85 if kind==0 else .21
+   A0.extend(row);b0.extend(target);w0.extend(weight)
+   guide.extend(np.c_[np.tile([k,kind],(len(q),1)),sel,q,xy[good],target,weight])
+ a,b,w=np.array(A0),np.array(b0),np.array(w0)
+ pr=np.array([-.1,1.6,1.6,.7,.2,.95,.8,.7,.2,.7])
+ lin=np.diag([25,12,10,10,10,15,15,13,12,10])
+ def residual(c):return np.r_[(a@c-b)*w,lin@(c-pr),np.diff(c[:5],2)*8]
+ result=least_squares(residual,pr,loss='soft_l1',f_scale=4,bounds=([-.45,0,0,-.1,-.6,0,0,-.2,-.9,0],[.45,2.2,2.6,2,1.,2.,1.6,1.5,1,1.5]))
+ print('basis',len(a),result.x.round(3))
+ J=o+basis(B)@result.x
+ dump('ChinPlan',np.c_[guide,a@result.x],'frame,kind,vertex,x,y,z,u,v,residual,weight,estimated')
+ dump('ChinCoefficients',np.c_[pr,result.x],'prior,fitted')
+ return J
+if __name__=='__main__':
+ J=assemble();np.save('dev/J.npy',J)
+ print(J.min(0),J.max(0))
+ for y in [-90,-85,-80,-75,-70,-65,-60,-55,-50,-45,-40,-35]:
+  ids=np.where((abs(Y-y)<2.8)&(A<9)&(Z>1510))[0]
+  if len(ids):
+   j=ids[Z[ids].argmin()];print(y,B[j].round(1),J[j].round(2))
+

@@ -1,0 +1,29 @@
+from geom import *
+import json
+from scipy.interpolate import BSpline,CubicSpline
+from scipy.spatial import cKDTree
+from scipy.ndimage import gaussian_filter1d
+items=json.load(open('dev/index.json'))
+def norm(x):return np.linalg.norm(x,axis=-1)
+def unit(x):return x/np.maximum(norm(x)[...,None],1e-10)
+def kink(p):
+    t=unit(np.diff(p,axis=1))
+    return np.rad2deg(np.arccos(np.sum(t[:,1:]*t[:,:-1],axis=2).clip(-1,1)))
+def cloud():
+    groups={}
+    samples=[];ids=[]
+    for j,(s,name,n,k,path) in enumerate(items):
+        d=np.load(path);p=d['V'];r=d['r']
+        if s=='Brow and Lash':continue
+        ii=np.arange(0,n,5)
+        samples.append(p[ii,::2].reshape(-1,3))
+        ids.append(np.stack([np.repeat(j,len(ii)),ii],1).repeat((k+1)//2,0))
+        groups.setdefault(s,[]).append([p,r])
+    for s,ls in groups.items():
+        if len(set(p.shape[1] for p,r in ls))>1:continue
+        p,r=[np.concatenate(a) for a in zip(*ls)]
+        L=norm(np.diff(p,axis=1)).sum(1)
+        angle=kink(p)
+        print(s,len(p),p.shape[1],round(np.median(r)*1e6),np.percentile(L,[50,90]).astype(int),np.percentile(angle.max(1),[50,95,100]).astype(int))
+    np.savez('dev/cloud.npz',p=np.concatenate(samples),ids=np.concatenate(ids))
+if __name__=='__main__':cloud()

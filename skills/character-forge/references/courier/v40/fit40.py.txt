@@ -1,0 +1,70 @@
+from measure40 import *
+src=Path('../Courier_V39/dev/solve.py').read_text(encoding='utf8')
+exec(src[:src.index('def build')])
+exec(src[src.index('def bake'):src.index('if __name__')])
+def solve():
+ x,y,z=C.T;a=np.abs(x-2.5);sg=np.tanh((x-2.5)/3.5)
+ u,v=project(C,0).T;f=np.abs(u-609)+609
+ def vect(dx,dy,dz):return np.c_[dx+0*x,dy+0*x,dz+0*x]
+ def area(d,h,w,r,yy,s):return g(a-d,w)*g(z-h,r)*g(y-yy,s)
+ def filt(d,r=1.5,t=.22):
+  d=fair(d,r,t);d[np.linalg.norm(d,axis=1)<.002]=0;return d
+ # projected nostril separation and lateral trough based bridge span
+ d=[csv('Nasal'+str(i))for i in [31,39]]
+ gap=[np.average(np.loadtxt('../Courier_V39/Measures/Width%d.csv'%i,delimiter=',',skiprows=1)[:,7],weights=[1,2,10,2,1])for i in (31,39)]
+ scale=np.median((project(C+[1,0,0],0)-project(C,0))[(y<-101)&(z>1593)&(z<1620),0])
+ shrink=np.clip(.78*(gap[1]-gap[0])/(2*scale),0,.42)
+ bridge=np.clip(np.median((d[1]-d[0])[7:44,3])/(2*scale),0,.22)
+ dx=-sg*(shrink*area(6.9,1596.7,5.3,7.6,-114,10)+bridge*area(5,1613,4,12,-107,9))
+ dy=.13*area(6.5,1603,4,8,-112,7)+.085*area(.5,1597,6,5,-118,5)
+ nose=filt(vect(dx,dy,0))
+ # each bilateral profile residual evaluated in screen normals; constrain the rim and corners
+ r=np.average([csv('Profile31_'+str(i))[:,1]-csv('Profile39_'+str(i))[:,1]for i in (36,108)],0,weights=[.58,.42])
+ b=csv('Profile39_36');sy=b[:,0]
+ # fit smooth residual divided between depth and downward roll
+ s=np.arange(685,721)
+ refY=nd.gaussian_filter1d(r[s-545],1.7)
+ slope=nd.gaussian_filter1d(b[s-545,1],2,order=1)
+ # shift shoulder downward to sustain fullness instead of projecting tip further
+ dr=refY/2.82
+ yy=np.clip(.43*dr/(1+.92*slope*slope),-.48,.53)
+ zz=np.clip(.87*dr*slope/(1+slope*slope),-.98,0)
+ dump('RollTarget',np.c_[s,refY,slope,yy,zz],'row,dx_target,dx_drow,dy_mm,dz_mm')
+ t=project(np.c_[np.full_like(a,2.5),y,z],36)[:,1]
+ gate=g(a,13.3)*smooth(1567.7,1565.6,z)*smooth(1550.5,1554.2,z)*smooth(-90,-95,y)
+ hshift=np.clip(t+.021*a*a,685,720)
+ dy=gate*(np.interp(hshift,s,yy)-1.14*g(hshift-684.6,5.38)-.02*g(hshift-704,3.4)+.16*g(hshift-697,4.5))
+ dz=gate*(np.interp(hshift,s,zz)-.33*g(hshift-709,4.1)+.14*g(hshift-690,3.8))
+ # smooth the central envelope to one rounded arc. Preserve the curvature toward each corner.
+ zgrid=np.array([1552,1552.5,1553.5,1554.5,1555.5,1556.5,1557.5,1558.5,1559.5,1560.5,1561.5,1562.5,1563.5,1564.5,1565.5,1566.5,1567.5])
+ depth=np.array([92.91,93.19,94.12,95.79,98.07,99.45,100.2,100.54,100.67,100.65,100.49,100.15,99.64,98.98,98.31,98.12,98.16])
+ dst=PchipInterpolator(zgrid,depth)
+ tab=csv('SurfaceSections')
+ cp=tab[(tab[:,0]==1)&(tab[:,1]==0)]
+ before=np.interp(z,cp[:,2],cp[:,3])
+ mix=gate*.93
+ delta=dst(np.clip(z+dz,1552,1567.5))-before
+ dy=dy*(1-mix)-delta*mix
+ lip=filt(vect(0,dy,dz),1.5,.28)
+ # shallow, tapering cheek break above the modiolus
+ line=19.1+.49*(1593-z)-.005*(1593-z)**2
+ cheek=area(31.7,1600.5,11.8,10.4,-91,8)
+ crease=g(a-line,3.35)*g(z-1589,10)*g(y+94,4.8)*smooth(1572,1582,z)
+ cushion=g(a-line-5.8,6.1)*g(z-1591,12)*g(y+93,6)
+ apple=filt(vect(sg*.09*cheek,-.38*cheek+.205*crease-.164*cushion+.145*area(21.5,1596,3.2,6.8,-94,4.9),.08*cheek),2.1,.23)
+ # keep lid aperture unchanged. Interpolate fold displacement and extinguish it before lash line
+ ref,old=csv('Lids31'),csv('Lids39')
+ dif=nd.gaussian_filter1d(ref[:,1]-old[:,1],4.2)
+ arc=nd.gaussian_filter1d(old[:,1],2.8)
+ band=v-(u<609)*4.7-np.interp(f,old[:,0],arc)
+ dx=np.interp(f,old[:,0],dif)
+ w=g(band,5.9)*smooth(6.4,2.5,band)*smooth(674,688,f)*smooth(745,730,f)*smooth(-81,-87,y)
+ lid=filt(vect(0,.045*g(f-689,9)*w,-np.clip(dx*.15,-.21,.33)*w),.93,.18)
+ parts={'Nasal bridge and tip':nose,'Lower lip roll':lip,'Malar volume':apple,'Upper fold':lid}
+ stat={key:qual(val)for key,val in parts.items()};stat['total']=qual(sum(parts.values()))
+ print('scale',scale,shrink,bridge,'quality',stat)
+ assert stat['total']['min_dot']>.84
+ Path('Measures/Geometry.json').write_text(json.dumps(stat,indent=2))
+ np.savez_compressed('Measures/Corrections.npz',**parts)
+if __name__=='__main__':solve();bake()
+

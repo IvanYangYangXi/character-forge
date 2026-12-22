@@ -1,0 +1,35 @@
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from cameras import *
+ob=bpy.data.objects['XXI / head'];m=ob.data
+keys=m.shape_keys.key_blocks
+mat=m.materials[0]
+src=np.load('dev/target.npz')
+obj=np.load('dev/parts24.npz')
+for k in keys:k.data.foreach_set('co',blender(src[k.name]).ravel())
+m.vertices.foreach_set('co',blender(src['Basis']).ravel());m.update()
+for name in obj.files:
+ o=bpy.data.objects['XXI / '+name];data=o.data
+ if o.type=='MESH':
+  data.vertices.foreach_set('co',blender(obj[name]).ravel());data.update()
+ else:data.points.foreach_set('position',blender(obj[name]).ravel())
+if 'clay' not in opts:
+ from skin24 import art
+ art(ob,m,mat,opts)
+if 'publish' in opts:
+ for k in range(256):setup(k,True)
+ s.frame_start=1;s.frame_end=256;s.render.fps=32
+ s.frame_set(1)
+ for o in s.objects:
+  if o.name.startswith('XXI / '):o.name=o.name.replace('XXI / ','XXIV / ')
+ ob['Surface control']='V24. Bilateral meridian solve and orbital reconstruction. Single surface, stationary expression.'
+ s['Head study']='Courier XXIV | 256 views at 32 fps | 1 front, 67 side, 33 oblique'
+ s.render.resolution_x=s.render.resolution_y=2560
+ s.cycles.samples=68;s.cycles.adaptive_threshold=.009;s.cycles.max_bounces=6
+ s.render.image_settings.file_format='PNG';s.render.filepath='//preview/render_'
+ bpy.context.preferences.filepaths.save_version=0
+ bpy.context.preferences.filepaths.file_preview_type='NONE'
+ bpy.ops.wm.save_as_mainfile(filepath=str(root/('Courier_XXIV_'+('Clay' if 'clay' in opts else 'Portrait')+'.blend')),compress=True)
+else:paint()
+

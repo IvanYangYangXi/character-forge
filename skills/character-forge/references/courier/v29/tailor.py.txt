@@ -1,0 +1,51 @@
+import bpy,numpy as np,math
+from pathlib import Path
+s=bpy.context.scene
+C=bpy.data.collections
+def smooth(a,b,x):
+ t=np.clip((x-a)/(b-a),0,1)
+ return t*t*(3-2*t)
+def tuck(v):
+ x,y,z=v.T
+ angle=np.arctan2(x,-y)
+ def sw(center,width):
+  return np.exp((np.cos(angle-math.radians(center))-1)/math.radians(width)**2)
+ right=sw(96,24)
+ change=(4.9*sw(36,29)+11.0*right+4.9*sw(115,12)+4.2*sw(-112,22))*smooth(1242,1190,z)
+ change*=smooth(155,140,np.hypot(x,y))*smooth(1090,1130,z)
+ mag=1-change/np.maximum(np.hypot(x,y),20)
+ x*=mag;y*=mag
+ return v
+for name in ['01 / Jacket','02 / Tailoring','08  /  Gilding']:
+ for o in C[name].objects:
+  if min(q[2] for q in o.bound_box)>1.242 or o.name.startswith('Sleeve'):continue
+  if o.type=='MESH':
+   a=np.empty((len(o.data.vertices),3),'f');o.data.vertices.foreach_get('co',a.ravel())
+   o.data.vertices.foreach_set('co',(tuck(a*1000)*.001).ravel());o.data.update()
+  if o.type=='CURVE':
+   for sp in o.data.splines:
+    if len(sp.points):
+     a=np.empty((len(sp.points),4),'f');sp.points.foreach_get('co',a.ravel())
+     a[:,:3]=tuck(a[:,:3]*1000)*.001;sp.points.foreach_set('co',a.ravel())
+    else:
+     for pt in sp.bezier_points:
+      a=tuck(np.array([pt.co,pt.handle_left,pt.handle_right])*1000)*.001
+      pt.co,pt.handle_left,pt.handle_right=a
+   o.data.update_tag()
+sash=bpy.data.objects['10 / Original skirt, cuffs, boots and satchel']
+a=np.empty((len(sash.data.vertices),3),'f');sash.data.vertices.foreach_get('co',a.ravel())
+v=a*1000
+x,y,z=v.T
+theta=np.degrees(np.arctan2(x,-y));r=np.hypot(x,y)
+# Tuck the cut edges of the source mesh under the fitted cloth
+rim=np.interp(theta,[-180,-150,-118,-102,-94,-70,-40,-27,-12,0,16,27,38,55,80,110,132,148,180],
+   [1198,1184,1172,1170,1171,1171,1163,1164,1174,1181,1189,1195,1201,1205,1205,1205,1206,1206,1198])
+weight=smooth(rim-6,rim+3,z)*smooth(146,135,r)
+amount=weight*(13+6*smooth(-50,-78,theta))
+v[:,:2]*=(1-amount/np.maximum(r,40))[:,None]
+sash.data.vertices.foreach_set('co',(v*.001).ravel());sash.data.update()
+bpy.context.preferences.filepaths.save_version=0
+bpy.context.preferences.filepaths.file_preview_type='NONE'
+bpy.context.view_layer.update()
+bpy.ops.wm.save_as_mainfile(filepath=str(Path.cwd()/'Courier_XXIX.blend'),compress=True,relative_remap=False)
+

@@ -59,3 +59,7 @@ python skills/character-forge/scripts/forge.py drawing.png V001 --plan plan.json
 
 6 组测试覆盖原始数值复算、源码完整性、三维点估计、曲线与发束、皮肤拟合和输入检查。Blender 烟雾测试另在本地使用一张王室信使全身参考帧，生成 5 个角度和正面白模，重新打开 69 个对象、21 个网格的初模并在副本试验局部形态键。这些检查不评价最终艺术质量。
 
+
+## 可选 GNM 辅助校对
+
+[适配说明](skills/character-forge/references/gnm.md) 包含 GLR v4 本地人脸定位、裁切稳定性、睑缘及唇部接触差值和高转低分部预算。新增两个独立工具，运行 python tests/test_gnm.py 验证。GLR 需另备官方模型与 LiteRT。未集成完整 GMR、Fitter 或 Body 驱动。游戏流程仍在验证中。

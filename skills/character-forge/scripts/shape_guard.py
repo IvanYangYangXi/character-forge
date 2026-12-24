@@ -1,13 +1,17 @@
 """Diagnostics for locked-shape posing and ordered garment profiles. Units follow input."""
 import numpy as np
-def rigid(a,b):
+def rigid_transform(a,b):
+ """Best proper row-vector rotation and translation for paired landmarks."""
  a,b=np.asarray(a,float),np.asarray(b,float)
  if a.shape!=b.shape or a.ndim!=2 or a.shape[1]!=3 or len(a)<4 or not (np.isfinite(a).all() and np.isfinite(b).all()):raise ValueError('need paired 3D points')
  x=a-a.mean(0);y=b-b.mean(0)
  u,s,v=np.linalg.svd(x.T@y)
  if s[1]<1.e-10:raise ValueError('degenerate point set')
  m=u@np.diag([1.,1.,np.sign(np.linalg.det(u@v))])@v
- d=np.linalg.norm(x@m-y,axis=1)
+ return m,b.mean(0)-a.mean(0)@m
+def rigid(a,b):
+ m,t=rigid_transform(a,b)
+ d=np.linalg.norm(np.asarray(a,float)@m+t-b,axis=1)
  return dict(n=len(d),median=float(np.median(d)),p95=float(np.percentile(d,95)),peak=float(d.max()),rms=float(np.mean(d*d)**.5))
 def profile(xy,step=1):
  p=np.asarray(xy,float)

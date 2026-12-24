@@ -1,4 +1,4 @@
 interface:
   display_name: "Character Forge · 角色工坊"
-  short_description: "从原画重建可编辑角色，检查下颌、盘发遮挡、像素拟合与分束方向与多视角退步，支持版本回退"
-  default_prompt: "请用 $character-forge 从这张原画开始，重建可编辑角色，分区核查下颌与盘发遮挡、像素拟合与分束方向并提供多角度对照及回退记录。"
+  short_description: "从原画或已有模型重建角色，复核人体结构、衣发接触与多视角误差，支持版本回退"
+  default_prompt: "请用 $character-forge 从提供的原画或模型开始，先核对人体结构和受力关系，再拟合可编辑角色，重开工程复测并交付多角度对照与回退记录。"

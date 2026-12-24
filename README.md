@@ -39,10 +39,16 @@ python install.py
 | 材质 | 分离底色、妆容、粗糙度、微法线和灯光 | 白模与同机位单变量对照 |
 | 返修与交付 | 小范围形态键、渲染、测量、保留回退点 | 在新角度验证，重开交付工程 |
 
+## 人体和物理检查
+
+从已认可的基模开始，先记录骨点、支撑、接触、可调整区域和留出视角。用 [约束拟合工具](skills/character-forge/scripts/constrained_fit.py) 尝试绕关节旋转或自由发束静力下垂。保存工程后按 [结构独立复测](skills/character-forge/references/structure.md) 重开并测量。手形保持、前臂扭转和腕心连接分开判断，另查衣层穿插、裙脚接地与垂发折返。
+
+完整重建把 `structure` 加入阶段计划。超限保留旧基线，显式复核失败也会阻止晋级。局部试验可单独执行，无需为一次试验重跑完整重建。旧计划不会自动增加结构采样。工具依赖有效的选点、参照和工程单位，不能自动证明人体或布料正确。核心依赖见 requirements.txt，完整测试与专项分析建议 Python 3.11+，另安装 scipy、opencv-python。
+
 ## 脚本与资料
 
 - [Skill 入口](skills/character-forge/SKILL.md) · [制作手册](skills/character-forge/references/workflow.md) · [参数与命令](skills/character-forge/references/plan.md)
-- [7 个可执行或可导入的 Python 模块](skills/character-forge/scripts) 涵盖入口、像素测量、拟合与发束、Blender 建模、多视图去光照、可逆修形和工程检查。另有独立的仓库安装器。
+- [可执行或可导入的 Python 模块](skills/character-forge/scripts) 涵盖入口、像素测量、拟合与发束、Blender 建模、多视图去光照、可逆修形和工程检查。另有独立的仓库安装器。
 - [历史算法索引](skills/character-forge/references/history.md) 对应 34 份历史脚本源代码，按版本保存在 references/courier。它们带有旧物体名、路径、拓扑和数据依赖，保留为 .py.txt 查阅。通用入口不执行其中任何文件。
 - [全身示例参数](skills/character-forge/assets/example.json) 记录一张 1080×1920 全身图的初模控制点。新角色重测，不要复用该角色的身份数据。[检查表](skills/character-forge/assets/review.csv) 会自动复制到项目。
 - 仓库只收录工具、手册、示例配置和部分数值测试数据。没有上传角色原画、完整 Blender 资产、MetaHuman 模板、视频、权重或访问凭据。不能仅凭本仓库还原原项目的全部历史工程。
@@ -50,14 +56,14 @@ python install.py
 ## 本地复验
 
 ```sh
-python tests/test_forge.py
+python -m unittest discover -s tests
 python skills/character-forge/scripts/forge.py drawing.png measure01
 python skills/character-forge/scripts/forge.py drawing.png V001 --plan plan.json
 ```
 
 后两行使用自备的原画和按该图标注的计划。每轮使用新输出目录。结果包括 character.blend、可独立检查的发型与服装、白模、各角度 PNG、标注、误差和资产检查报告。需要整圈静帧序列可加 --turn 36。
 
-6 组测试覆盖原始数值复算、源码完整性、三维点估计、曲线与发束、皮肤拟合和输入检查。Blender 烟雾测试另在本地使用一张王室信使全身参考帧，生成 5 个角度和正面白模，重新打开 69 个对象、21 个网格的初模并在副本试验局部形态键。这些检查不评价最终艺术质量。
+测试覆盖几何约束、结构失效与回退、原始数值复算、源码完整性、三维点估计、曲线与发束、皮肤拟合和输入检查。Blender 烟雾测试另在本地使用一张王室信使全身参考帧，生成 5 个角度和正面白模，重新打开 69 个对象、21 个网格的初模并在副本试验局部形态键。这些检查不评价最终艺术质量。
 
 
 ## 游戏低模插片头发

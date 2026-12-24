@@ -6,7 +6,10 @@ from datetime import datetime, timezone
 VIEWS=('front','left45','right45','left90','right90','back')
 CHECKS=('ear_left','ear_right','neck_shoulders','topology','rig','holdout','white_model')
 def digest(f):
-    with Path(f).open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
+    result=hashlib.sha256()
+    with Path(f).open('rb') as stream:
+        for block in iter(lambda:stream.read(1048576), b''):result.update(block)
+    return result.hexdigest()
 def read(f):return json.loads(Path(f).read_text('utf-8-sig'))
 def require(v,msg):
     if not v:raise ValueError(msg)
@@ -26,6 +29,13 @@ def check_updo_files(files,mode='guides'):
     require(len(set(hashes))==len(hashes),'updo evidence reused')
 
 def validate(plan):
+    if 'structure' in plan:
+        from structure_review import validate as validate_structure
+        validate_structure(plan['structure'])
+        require(plan.get('protocol_version',1)>=2,'structure needs protocol 2 or later')
+        require(re.fullmatch('[a-f0-9]{64}',plan.get('camera_set','')), 'lock camera file hash')
+        require(type(plan.get('lab_only',False)) is bool,'invalid lab flag')
+        require(not (plan.get('lab_only') and plan['stage']=='final'),'lab cannot be final')
     if 'updo_mode' in plan:
         require(plan.get('review_updo') is True,'updo mode without updo review')
         updo_keys(plan['updo_mode'])
@@ -48,13 +58,25 @@ def validate(plan):
     for r in rules.values():
         require(r['source'] in ('observed','holdout','geometry','design') and r['unit'] and r['view'],'invalid source, unit or view')
         require(number(r['limit']) and number(r['drift']),'invalid threshold')
-def evaluate(plan,old,new,seconds):
+        require(type(r.get('hard',False)) is bool and not (r.get('hard') and r['source']=='design'),'invalid hard limit')
+    if 'structure' in plan:
+        fit={r['view'] for r in rules.values() if r['source']=='observed'}
+        blind={r['view'] for r in rules.values() if r['source']=='holdout'}
+        require(not fit & blind,'holdout also used for fitting')
+        require(len(fit | blind)>=2 or plan.get('lab_only'), 'need two reference views for production')
+
+def evaluate(plan,old,new,seconds,*,structure_result=None):
     validate(plan)
     require(number(seconds),'duration')
     require(new['camera_set']==plan['camera_set'],'camera changed')
     require(set(new['errors'])==set(plan['rules']),'incomplete metric set')
     require(all(number(v) for v in new['errors'].values()),'invalid errors')
     failed=[k for k in CHECKS if new['checks'].get(k) is not True]
+    if 'structure' in plan:
+        if structure_result is None:
+            failed.append('structure_not_measured')
+        else:
+            failed.extend('structure.'+item for item in structure_result['failed'])
     if plan['stage']=='final':
         failed.extend(k for k in ('clothes','hair_review','hands','feet','appearance') if new['checks'].get(k) is not True)
         if new.get('hair') not in ('cards','curves','mixed','intentionally_bald'):failed.append('hair_representation')
@@ -75,11 +97,15 @@ def evaluate(plan,old,new,seconds):
         if 'updo_patches' in plan:
             from head_regions import check_locks
             failed.extend(check_locks(plan['updo_patches'],new['head_review']['locks'],old['head_review']['locks'] if old else None))
+    # Never silently discard an explicit veto, even for an optional inspection.
+    failed.extend(k for k,v in new['checks'].items() if v is False and k not in failed)
     worse=[];miss=[];gain=False
     for k,r in plan['rules'].items():
         val=new['errors'][k]
         if r['source']=='design':continue
-        if val>r['limit']:miss.append(k)
+        if val>r['limit']:
+            miss.append(k)
+            if r.get('hard'):failed.append('limit.'+k)
         if old is not None:
             delta=val-old['errors'][k]
             if delta>r['drift']+1e-10:worse.append(k)
@@ -162,10 +188,17 @@ def update(root,operation,arg):
             require('lock_id' in files and files['lock_id']['sha256']==report.get('lock_id_sha256'),'missing or stale lock ID pass')
             require(files['lock_id']['sha256'] not in {files[k]['sha256'] for k in VIEWS+updo_keys(plan.get('updo_mode','guides'))},'reused lock ID pass')
         new['head_review']=report
-    verdict=evaluate(plan,old,new,state['seconds'])
+    structure_result=None
+    if 'structure' in plan:
+        from structure_review import review
+        require(all(k in files for k in ('camera','structure_base','structure_sample')), 'missing independent structure evidence')
+        structure_result=review(plan['structure'],files['structure_base']['path'],
+                                files['structure_sample']['path'],files['model']['sha256'])
+    verdict=evaluate(plan,old,new,state['seconds'],structure_result=structure_result)
     if plan.get('lab_only') and verdict['status']=='target_met':
         verdict['status']='lab_target_met'
     row=dict(errors=new['errors'],files=files,decision=verdict,parent=new['parent'])
+    if structure_result is not None:row['structure']=structure_result
     if plan.get('protocol_version',1)>=3:row['head_review']=new['head_review']
     state['versions'][version]=row
     if verdict['accept']:state['active']=version

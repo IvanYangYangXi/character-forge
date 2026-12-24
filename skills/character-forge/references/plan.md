@@ -2,6 +2,8 @@
 
 宿主 Python 3.10+ 用 NumPy 和 Pillow。Blender 5.1 后台脚本只需内置 bpy 与 NumPy。优先已有安装，可在项目虚拟环境运行 `python -m pip install numpy Pillow`。Blender 不在 PATH 时设置 BLENDER 或给 forge.py 传 --blender 可执行文件路径。所有脚本按 UTF-8 读写。图片用 JPEG 或 PNG，按 EXIF 旋转后的尺寸。测量和建模的输出目录必须分别是新路径，失败重试也保留上次日志。
 
+建模计划与阶段验收计划分开保存。正式复核参见 [阶段账本](anatomy.md#时间联合检查和回退) 和 [结构采样与硬上限](structure.md)。旧计划的可选字段需要按项目补齐后再初始化新账本。皮肤分析另需 OpenCV，部分拟合和测量另需 SciPy。
+
 ## 由 Agent 书写 plan.json
 
 assets/example.json 是 1080×1920 带底座全身图的标注示例，约定正视、近似正交。下方仅为字段示范，必须逐图重测。先从 source.json 的 rows 查看 [行号,左界,右界]。对透明图优先用 alpha，纯背景图用每行边缘颜色粗估。边界包含道具时逐区剔除。背景复杂时用可信轮廓遮罩辅助标注。极端透视先校准投影，不要把画面宽度直接当人体宽度。

@@ -1,4 +1,4 @@
 interface:
   display_name: "Character Forge · 角色工坊"
-  short_description: "从单张角色原画推进 Blender 建模、毛发、材质与多视角校对"
-  default_prompt: "请用 $character-forge 从这张原画开始，自动推进到可编辑的三维角色和多角度预览。"
+  short_description: "从原画重建可编辑角色，检查下颌、盘发遮挡、像素拟合与分束方向与多视角退步，支持版本回退"
+  default_prompt: "请用 $character-forge 从这张原画开始，重建可编辑角色，分区核查下颌与盘发遮挡、像素拟合与分束方向并提供多角度对照及回退记录。"

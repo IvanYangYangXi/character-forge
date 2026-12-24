@@ -49,3 +49,17 @@ blender -b --factory-startup --disable-autoexec new.blend --python-exit-code 1 -
 ## 多视图皮肤
 
 `python S/scripts/skin.py samples.npz skin.npz` 适合已完成相机和表面对应的项目。K 帧、N 个相同的顶点或 UV 采样点。写入 rgb [K,N,3] 的 0–255 sRGB、weights [K,N] 的可见性和视角权重、normals [K,N,3] 的相机空间单位法线、positions [K,N,3] 的相机空间相对位置（以头部半径归一化）、neutral [N] 的健康无妆皮肤置信度。遮挡填有限值并将权重置零。按相机投影并做深度测试，参考 V26/project26。输出线性 linear_base、confidence、views。无观测处禁用默认颜色，按置信度在表面补齐并烘焙至 UV，再独立加妆容。单图仅估色，不承诺恢复真实无光照扫描。
+
+## 头部局部验收
+
+可辨识人脸的新拟合计划使用 protocol_version=3，填写 review_hair 和 head_limits。旧计划按原协议复现，不得把旧检查结果写成新版验收。参见 [分区证据与回退](head-groom.md#分区证据与回退)。
+
+
+## 复杂盘发扩展
+协议 3 的新盘发计划设置 review_hair=true 和 review_updo=true。head_limits 和 head_review.regions 增加 profile_fold、profile_crossing、profile_base，按 profile 视角的 dark_tangent 角度评估，保留覆盖率、P90 和退步预算。evidence 增加 updo_top（合体俯视）、guide_paths、guide_profile、guide_oblique（侧后引导）、updo_oblique（同机位加密），各文件独立。checks 增加 guide_order、side_return、crossing_depth、frontal_variation。四项分别人工核实先后顺序、折返、内外交叉和额前束形变化。散列仅排除文件复用，无法自动判定结构。既有计划保留原协议。
+
+协议 3 可显式选择 updo_mode=pixels，默认 guides。像素拟合必须设置 review_updo、review_hair 和非空 updo_patches。继续提交六向、lock_id、updo_top、updo_oblique 及原先的人体和发流检查。将 guide_profile、guide_oblique、guide_paths 替换成 pixel_reference（未标注原图）、pixel_regions（固定分区）、id_oblique（对应侧后分色图）、actual_paths（实际三维曲线抽样）和 fit_log（迭代记录）。各证据独立。checks 用 pixel_alignment 代替 guide_order，人工核实配准、弱纹理处理、方向与可见性，其他项照旧。工具只能检查文件存在性、散列独立性和已有指标，不能判别真实盘法。
+
+协议 3 的复杂盘发若有多个相互遮挡的可见段，在 review_updo=true 的计划增加 updo_patches。每段声明 layer、min_coverage、min_visible、max_median 和 drift，比例为 0 到 1，角度为度。至少两个区。在 head_review.locks 同名记录 layer、coverage、visible、median 和固定掩膜 mask_sha256。coverage 是可比较暗纹像素比例，visible 是区域内预定层在最终曲线分色图可见的面积比例。提交独立 evidence.lock_id，其 SHA256 填入 head_review.lock_id_sha256。换掩膜后重新建立基线。旧版未设置此扩展时只运行原检查。
+
+updo_patches 的任一局部项可附加 exposure，包含 roi、area、width。用 head_regions.exposure(固定布尔区域, 皮肤布尔图) 返回区域散列、区域内皮肤像素数、同一行中最多的皮肤像素数。计划的 area 和 width 为上限，报告中对应项填实测。区域、分辨率、肤色筛选和遮挡物需固定。上限根据参考中的自然分缝单独设定。

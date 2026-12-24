@@ -26,7 +26,7 @@ def probe(model,metadata,image,box):
     w=roi['roi_size']['width']
     if roi['roi_size']['height']!=w or len(lm['landmark_indices'])!=729:
         raise ValueError('Expected square v4 GLR metadata')
-    interp=Interpreter(model_path=str(model))
+    interp=Interpreter(model_content=Path(model).read_bytes())
     interp.allocate_tensors()
     run=interp.get_signature_runner(sig)
     with Image.open(image) as source:
@@ -74,4 +74,3 @@ if __name__=='__main__':
     with args.output.open('x',encoding='utf8') as f:json.dump(data,f,allow_nan=False)
     print(len(data['ids']),'points, median sigma and p90 crop jitter',data['median_sigma_px'],data['p90_jitter_px'])
     if args.baseline:print('weighted displacement px',data['comparison']['weighted_px'])
-

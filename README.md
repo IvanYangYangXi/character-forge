@@ -60,6 +60,14 @@ python skills/character-forge/scripts/forge.py drawing.png V001 --plan plan.json
 6 组测试覆盖原始数值复算、源码完整性、三维点估计、曲线与发束、皮肤拟合和输入检查。Blender 烟雾测试另在本地使用一张王室信使全身参考帧，生成 5 个角度和正面白模，重新打开 69 个对象、21 个网格的初模并在副本试验局部形态键。这些检查不评价最终艺术质量。
 
 
+## 游戏低模插片头发
+
+已有高模时可直接调用 `$character-forge 只重建插片头发，保留正面刘海和分缝，按我的三角面预算分层，检查双侧穿插和外层透光，交付同机位转台与逐片清单。` 参看 [三层制作与校验](skills/character-forge/references/hair-cards.md)。王室信使已完成静态转换与导出回读。动态、LOD 和引擎性能仍需验证。
+
 ## 可选 GNM 辅助校对
 
 [适配说明](skills/character-forge/references/gnm.md) 包含 GLR v4 本地人脸定位、裁切稳定性、睑缘及唇部接触差值和高转低分部预算。新增两个独立工具，运行 python tests/test_gnm.py 验证。GLR 需另备官方模型与 LiteRT。未集成完整 GMR、Fitter 或 Body 驱动。游戏流程仍在验证中。
+
+## 头部测量与回退
+
+可辨识人脸的新计划使用 protocol_version=3。分区检查下颌内部转折和前后发流，保留俯视、白模、反侧和遮挡层证据，区域缺失或退步超限会阻止候选晋级。详见 [头部与毛发测量](skills/character-forge/references/head-groom.md#分区证据与回退)。方向比较需要 NumPy，自动提取内部转折和相机兼容性检查另需 SciPy。保留旧协议用于历史结果复现。
